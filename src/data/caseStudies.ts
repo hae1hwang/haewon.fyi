@@ -3,6 +3,7 @@
 //
 // A case study is a title, a few facts, and a list of blocks that read top to
 // bottom like a document: headings, paragraphs, lists, figures and stat rows.
+import { multiview } from "./multiview";
 
 export type Figure = {
   src: string;
@@ -95,7 +96,7 @@ export type CaseStudy = {
 const portfolio: CaseStudy = {
   title: "www.haewon.fyi",
   summary:
-    "It might be a little meta, but I wanted to showcase this website as my first fully built-with-AI product. It's a little less case study, and a bit more personal diary through designing and implementing with Claude. The following recounts my interaction and process in building this site.",
+    "It's a little meta: this website is my first fully built-with-AI product. It's less a case study and more a diary of designing and building it with Claude, recounting my interactions and process along the way.",
   facts: [
     { label: "Team", value: "Vibe coding (personal project)" },
     { label: "Role", value: "Designer and product owner; built with Claude Code" },
@@ -103,12 +104,38 @@ const portfolio: CaseStudy = {
     { label: "Stack", value: "Next.js, React, TypeScript, Tailwind CSS" },
   ],
   blocks: [
+    { type: "heading", text: "👀 tl;dr", boxed: true },
+    {
+      type: "terms",
+      items: [
+        {
+          term: "The goal",
+          text: "A design portfolio that is also my first product built end to end with AI. I wanted to see how far I could push Claude, and how a designer's judgment shapes what it builds.",
+        },
+        {
+          term: "My role",
+          text: "Designer and product owner. I set the direction and tested and gave feedback on every round; Claude Code wrote the code.",
+        },
+        {
+          term: "How it got here",
+          text: [
+            "1. Started from a vague prompt and got two standard directions, a clean modern site and a midcentury cocktail bar. Neither was it.",
+            "2. Landed on a portfolio you move around in: a kitschy desktop of folders and windows.",
+            "3. Forked that into three directions, a stripped-down PC, a graphic old-school Mac and a modern Mac desktop, and kept the modern Mac.",
+          ],
+        },
+        {
+          term: "What I took away",
+          text: "Vibe coding is **reactive** more than proactive, and **fast** for exploring broad strokes. Fine-tuning pixels by prompt is tedious, and good prompting is a craft of its own.",
+        },
+      ],
+    },
     { type: "heading", text: "🔎 Finding the concept" },
     
     { type: "subheading", text: "v1: putting out feelers", short: "v1" },
     {
       type: "p",
-      text: "I set out without strong bias about where I wanted to take this site. I hadn't vibe coded a full site yet, and I just wanted to see what Claude was capable of with a really vague prompt.",
+      text: "I set out with no strong bias about where to take this site. I hadn't vibe coded a full site yet, and I wanted to see what Claude could do with a really vague prompt.",
       
     },
     {
@@ -142,7 +169,7 @@ const portfolio: CaseStudy = {
     },
     {
       type: "p",
-      text: "I was pretty pleased - it was a standard, responsive site that included modern, simple design elements like pills and rounded corners. It was a bit boring, but did the job. Next, I wanted to see what Claude would come up with if I gave it a vague, offbeat design direction:",
+      text: "I was pleased: it was a standard, responsive site with modern, simple elements like pills and rounded corners. A bit boring, but it did the job. Next, I wanted to see what Claude would do with a vague, offbeat design direction:",
     },
     {
       type: "code",
@@ -165,7 +192,7 @@ const portfolio: CaseStudy = {
     },
     {
       type: "p",
-      text: "I used non-digital descriptors to set the design direction - 'a dark and vibey cocktail bar... with a new york city feel...' whatever that means. Claude leaned in though, and took the scaffolding of the first iteration and gave it a new, darker design language which included serif fonts, and a natural color palette. \n\n However, although I didn't have a clear vision in my head yet of what I wanted my site to be, this wasn't it. ",
+      text: "I used non-digital descriptors to set the direction ('a dark and vibey cocktail bar... with a new york city feel...' whatever that means). Claude leaned in, taking the scaffolding of the first iteration and giving it a darker design language with serif fonts and a natural color palette. \n\n But although I didn't have a clear vision yet of what I wanted my site to be, this wasn't it. ",
       
     },
     { type: "subheading", text: "v2: a 2000s desktop", short: "v2" },
@@ -255,15 +282,7 @@ const portfolio: CaseStudy = {
     { type: "subheading", text: "Fork 3: a modern Mac desktop", short: "This version" },
     {
       type: "p",
-      text: "After going all the way bare bones, to pushing farther with illustrative graphics (with a personal flair), I decided I liked",
-    },
-    {
-      type: "p",
-      text: "a) the simplicity of just the few entry points from the first fork, and",
-    },
-    {
-      type: "p",
-      text: "b) the more modern mac-esque design language",
+      text: "After going all the way bare bones, then pushing farther with illustrative graphics (with a personal flair), I liked a) the simplicity of the few entry points from the first fork, and b) the more modern, Mac-esque design language.",
     },
     {
       type: "p",
@@ -282,8 +301,8 @@ const portfolio: CaseStudy = {
         {
           term: "Making space",
           text: [
-            "I originally had windows open to random locations on the screen, giving it a bit of whimsy, but I realized it was a pain when, in particular, the work folder opened too far to the right. It made opening subsequent projects feel clunky and awkward, almost inaccessible, and the inconsistency felt jarring, especially on a bigger screen. So, I bounded the open area to a smaller, more central zone, and I asked Claude to always open folders (work, fun) in the left hand side of the screen, allowing for those windows to grow to the right, and for projects to open next to the folder.",
-          "I also had to make sure that new windows didn't completely overlap the one preceding it. I wanted to make sure that all essential navigational tools such as the close buttons, and folder items, were available to interact with, even with multiple windows open. For project windows, I intentionally have them **cascade** down and to the right.",
+            "I originally had windows open to random locations on the screen, giving it a bit of whimsy, but it was a pain when, in particular, the work folder opened too far to the right. It made opening projects feel clunky, almost inaccessible, and the inconsistency felt jarring on a bigger screen. So I bounded the open area to a smaller, more central zone and asked Claude to always open folders (work, fun) on the left, so those windows can grow to the right and projects can open next to the folder.",
+          "New windows also couldn't completely overlap the one before. Essential navigation, such as close buttons and folder items, had to stay reachable with multiple windows open. Project windows intentionally **cascade** down and to the right.",
           ]
         },
         {
@@ -296,7 +315,7 @@ const portfolio: CaseStudy = {
         {
           term: "Wayfinding",
           text: [
-          "In the same vein, I added the ability to **'scoot'** all the windows off to the edges by mimicking Mac. When windows are open, the user can click the desktop on the background, and all of the windows with shuffle off to the edges, allowing them to open something else.",
+          "In the same vein, I added the ability to **'scoot'** all the windows off to the edges, like on a Mac. When windows are open, the user can click the desktop background and all of the windows will shuffle off to the edges, making room to open something else.",
             "I added **search**, as well as **chapter markers** to help the user navigate quicker within the folders and projects.",
             
           ]
@@ -304,7 +323,7 @@ const portfolio: CaseStudy = {
         {
           term: "Mobile",
           text: [
-            "On a phone, there's obviously limited real estate. In order to maximize the site's priority (reading content - case studies, my resume), I defaulted windows to open to full-scree, but I more or less maintained full **functional parity** with web with minor mobile-specific tweaks. In fact, the idea to add a **'Next' button** at the top of a project window came from testing on mobile. I found it frustrating to have to individually open and close projects, so I implemented the button to allow the user to go to the next project without having to make 3 or so taps to do so. It just so happened that it was really handy on web too!",
+            "On a phone, real estate is limited. To prioritize reading content (case studies, my resume), I defaulted windows to open full screen, while keeping **functional parity** with web apart from minor mobile-specific tweaks. In fact, the idea for a **'Next' button** at the top of a project window came from testing on mobile. I found it frustrating to open and close projects one by one, so I added a button to go to the next project without 3 or so taps. It just so happened to be handy on web too!",
             "Additionally, iOS doesn’t offer **pull to refresh** on a page that fills the screen and has nothing to scroll, so I built it by hand for iOS and left other browsers’ native behavior alone.",
         "A potential blind spot here is that I don't have Android or tablet devices to test on." 
        ]
@@ -312,7 +331,7 @@ const portfolio: CaseStudy = {
         {
           term: "...and so much more",
           text: [
-            "With each commit and push, I found more and more ways to add ease, better usability, and whimsy to my site. There are so many more small features embedded into the experience than listed above. " 
+            "With each commit and push, I found more ways to add ease, usability, and whimsy. There are many more small features in the experience than listed above." 
        ]
             },
       ],
@@ -402,44 +421,44 @@ const portfolio: CaseStudy = {
 { type: "heading", text: "💬 Thoughts & takeaways", noSubLinks: true },
     {
       type: "p",
-      text: "For my first go with Claude code end to end, I think I did a pretty decent job! I got used to the workflow of prompting, testing, and iterating. However, as powerful as Claude is, it's still just a tool, and every tool needs its wielder. I felt like I had to handhold Claude with most decisions, even small ones that felt obvious to me, but because Claude only really implements within the parameters of the command it's given, I needed to provide a lot of very specific detail to make sure it can bring my vision to life.",
+      text: "For my first go with Claude Code end to end, I think I did a pretty decent job! I got used to the workflow of prompting, testing, and iterating. But as powerful as Claude is, it's still a tool, and every tool needs its wielder. I felt I had to handhold Claude on most decisions, even small ones that felt obvious to me, because Claude only implements within the parameters of the command it's given. I had to provide a lot of specific detail to bring my vision to life.",
     },
     { type: "subheading", text: "Reactive more than proactive" },
     {
       type: "p",
-      text: "The term 'vibe code' is really the right term for this process - it's a completely different way to approach designing: it's more *reactive*, than proactive. I mean, maybe not all the time, but for me I started out with a blank canvas and wanted to see what Claude was really capable of. This is counter to a more traditional approach in design, where product rigorously delineates product goals, functions, features, use-cases, etc. in order to build a concept. With vibe coding, you almost just start with the concept, and then drill down and add the features and functions, discovering potholes to fix, and opportunities to improve as it's being built",
+      text: "The term 'vibe code' is the right one for this process: it's a different way to approach designing, more *reactive* than proactive. Maybe not always, but for me it started with a blank canvas, and I wanted to see what Claude was capable of. This runs counter to a traditional design approach, where product rigorously delineates goals, functions, features and use cases before building a concept. With vibe coding, you start with the concept, then drill down and add features, discovering potholes to fix and opportunities to improve as it's built.",
     },
     
     { type: "subheading", text: "Hyper-iterative and fast" },
     {
       type: "p",
-      text: "Given the prompt-test-iterate workflow, a designer can explore so many directions at the same time. I love that I can go wide, and deep, in the span of a couple of hours rather than days. Leaning on AI to quickly ideate broad strokes, scaffold a concept, implement multiple features, and rapidly iterate is super powerful for the beginning stages of a project.",
+      text: "Given the prompt-test-iterate workflow, a designer can explore many directions at once. I love that I can go wide and deep in a couple of hours rather than days. Leaning on AI to ideate broad strokes, scaffold a concept, implement multiple features and iterate rapidly is super powerful for the early stages of a project.",
     },
     { type: "subheading", text: "Fine-tuning can be tedious" },
     {
       type: "p",
-      text: "Sometimes, especially for fine tuning down to the pixels, I just want to get into the screen and drag things around, fiddle with them, and make miniscule tweaks. This would be a lot faster if I didn’t have to type a prompt and explain exactly what I mean. This is where design-first tools come into play such as Figma Make, where prompting and pixel pushing live side by side."
+      text: "Sometimes, especially when fine tuning down to the pixels, I just want to get into the screen, drag things around and make minuscule tweaks. That would be a lot faster than typing a prompt and explaining exactly what I mean. This is where design-first tools such as Figma Make come into play, with prompting and pixel pushing side by side."
     },
        
     { type: "subheading", text: "Keeping tabs" },
     {
       type: "p",
-      text: "Another great thing about using AI is that it's great for dumping thoughts and ideas or things you want to come back to. I'll tell Claude I want to implement something, but not until another section of the project is in place. Claude will remember and remind, freeing up that cognitive space of a laundry list, to focus solely on the tasks at hand.",
+      text: "AI is also great for dumping thoughts and ideas I want to come back to. I'll tell Claude I want to implement something, but not until another section of the project is in place. Claude remembers and reminds me, freeing the cognitive space a laundry list would take so I can focus on the task at hand.",
     },
       { type: "subheading", text: "Platforms and edge cases" },
     {
       type: "p",
-      text: "Another obvious advantage of using AI to build something like a website is that it can instantly build across platforms in parallel, striving for full feature parity but making exceptions (and noting them) accordingly. This is a huge chunk of time that would have otherwise been spent drawing up mobile mocks from scratch, deciding which features to bring over or not, and figuring out how it should look, feel, and behave relative to the website."},
+      text: "Another advantage of using AI to build a website is that it can build across platforms in parallel, striving for full feature parity but making exceptions (and noting them) accordingly. That is a huge chunk of time that would otherwise go to drawing mobile mocks from scratch, deciding which features to bring over, and figuring out how it should look, feel and behave relative to the website."},
     {type: "p",
-         text:    "Similar to how Claude handles platform implementation automatically, it also does a decent job testing and checking for common edge cases, flagging issues that either it chooses to resolve on its own, or nudging me to consider a potential risk.",
+         text:    "Claude also does a decent job testing for common edge cases, flagging issues it either resolves on its own or nudges me to consider as a risk.",
     },
       { type: "subheading", text: "Prompting - a craft in itself?" },
     {
       type: "p",
-      text: "I found that coming up with the right prompts was sometimes actually really hard! Since I'm so used to just manually making adjustments in Figma, putting those thoughts and ideas into words felt foreign and awkward. I'm sure a lot of my commands were really bad explanations. Luckily, Claude understood what I meant 98% of the time, and I’m sure over time, my promprting will become clearer and more efficient.",
+      text: "I found that coming up with the right prompts was sometimes really hard! Since I'm used to making adjustments manually in Figma, putting those thoughts into words felt foreign and awkward. I'm sure a lot of my commands were poor explanations. Luckily, Claude understood what I meant 98% of the time, and I expect my prompting to get clearer and more efficient.",
     },{
       type: "p",
-      text: "Another thing I noted is my own approach to interacting with Claude. It's interesting… I’m actually really polite to Claude. I say things like ‘*let’s* do this ‘ or ‘*we* can make this bigger’ instead of simply commanding it. I’m not sure why I do this but it only feels natural to do so. I also ask things like ‘how about… ‘ or ‘is it possible to…’ and end some prompts with a rhetorical ‘does that make sense?’ when I'm not super confident in my ask. I know it's unnecessary, but it feels like I'm working with a peer who's just super talented at implementing my ideas.",
+      text: "I also noticed my own approach to interacting with Claude: I'm actually really polite. I say things like ‘*let’s* do this’ or ‘*we* can make this bigger’ rather than commanding it, ask ‘how about…’ or ‘is it possible to…’, and end some prompts with a rhetorical ‘does that make sense?’ when I'm not confident in my ask. I know it's unnecessary, but it feels like working with a peer who's super talented at implementing my ideas.",
     },
    { type: "heading", text: "👾 Behind the scenes" },
     {
@@ -468,6 +487,7 @@ const portfolio: CaseStudy = {
 };
 
 export const caseStudies: Record<string, CaseStudy> = {
+  "YouTube TV/Multiview": multiview,
   "Personal/Portfolio site": portfolio,
 };
 

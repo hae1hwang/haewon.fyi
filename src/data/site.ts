@@ -133,7 +133,6 @@ export const site = {
     {
       name: "YouTube TV",
       icon: "youtube-tv",
-      locked: true,
       placeholder: "Stay tuned...",
       items: [
         { title: "Multiview", platform: "TV, Mobile/Tablet", keywords: "End to end, product strategy, new bets" },
