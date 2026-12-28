@@ -11,7 +11,7 @@ function formatLastUpdated(date: Date) {
     year: "numeric",
     timeZone: TIME_ZONE,
   });
-  return `Last update ${day}`;
+  return `Updated ${day}`;
 }
 
 export default function Home() {
