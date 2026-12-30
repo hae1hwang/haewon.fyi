@@ -1044,9 +1044,11 @@ export function buildRoom() {
     book(ct, ctx - 0.1, cty, ctz + 0.2, 0.28 * BK, 0.2 * BK, 0.04 * BK, "#b5533c", 0.35);
     book(ct, ctx - 0.1, cty + 0.04 * BK, ctz + 0.2, 0.25 * BK, 0.18 * BK, 0.032 * BK, "#3d5a80", -0.2);
     book(ct, ctx - 0.1, cty + 0.072 * BK, ctz + 0.2, 0.21 * BK, 0.15 * BK, 0.026 * BK, "#e1b36a", 0.5);
-    candle(ct, ctx + 0.1, cty, ctz - 0.12, 0.07, 0.03, "#f6ead1", true);
-    candle(ct, ctx + 0.02, cty, ctz - 0.26, 0.1, 0.018, "#e9c4cf");
-    candle(ct, ctx + 0.12, cty, ctz - 0.3, 0.06, 0.016, "#e9c4cf");
+    // the candles huddle together at the end of the table, drawn larger
+    const CK = 3; // the two tall sticks
+    candle(ct, ctx + 0.09, cty, ctz - 0.33, 0.07 * 2.2, 0.03 * 2.2, "#f6ead1", true); // the squat jar candle
+    candle(ct, ctx + 0.03, cty, ctz - 0.4, 0.1 * CK, 0.018 * CK, "#e9c4cf");
+    candle(ct, ctx + 0.15, cty, ctz - 0.4, 0.06 * CK, 0.016 * CK, "#e9c4cf");
 
     // console (children of `usm`; top at y = yt + 0.0075)
     const uy = yt + 0.0075;
