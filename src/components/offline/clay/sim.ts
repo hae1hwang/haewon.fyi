@@ -37,7 +37,11 @@ export type Sim = {
   hop: { t: number; fx: number; fz: number; fl: number; tx: number; tz: number; tl: number } | null;
   stage: { x: number; z: number } | null; // the floor spot he hopped up from
   trick: number | null; // seconds into a skateboard kickflip, or null
-  trickGo: boolean; // walking out to the open floor to do it
+  trickGo: boolean; // carrying the board out to the open floor to do it
+  boardFetch: boolean; // walking to the skateboard to pick it up
+  boardReturn: boolean; // walking the board back to where it lives afterwards
+  boardState: "home" | "lifting" | "carried" | "placing";
+  boardT: number;
   game: number | null; // seconds into playing the console, sat on the yellow chair
   gameGo: boolean; // walking over to the chair to do it
   gameSeat: boolean; // hopping up onto the chair
@@ -52,13 +56,21 @@ export type Sim = {
 };
 
 // the open stretch of floor where he does his kickflip
+export const BOARD_AT = { x: 4.28, z: 0.68 }; // where the skateboard lies
+const boardSpot = (obs: Obstacle[]) => clampToFloor(4.25, 1.25, obs);
+export const trickBusy = (s: Sim) => s.trick !== null || s.trickGo || s.boardFetch || s.boardReturn || s.boardState !== "home";
+const abortBoard = (s: Sim) => {
+  s.trickGo = s.boardFetch = s.boardReturn = false;
+  s.boardState = "home"; // a carried board snaps back to its spot
+};
 export const TRICK_SPOT = { x: 3.7, z: 3.9 };
 
 export const TRICK_T = 3.1;
-export function startTrick(s: Sim) {
-  if (s.trick !== null || s.trickGo || s.mode !== "sleep") return false;
-  s.trickGo = true; // wakes up and walks out to the spot first
-  s.target = { x: TRICK_SPOT.x, z: TRICK_SPOT.z };
+export function startTrick(s: Sim, obs: Obstacle[]) {
+  if (trickBusy(s) || gameBusy(s) || s.hop || (s.lift > 0.02 && s.mode !== "sleep")) return false;
+  s.boardFetch = true; // wakes up, fetches the board, carries it out to the spot
+  const [bx, bz] = boardSpot(obs);
+  s.target = { x: bx, z: bz };
   s.idleFor = 0;
   setMode(s, "walk");
   return true;
@@ -69,7 +81,7 @@ export const CHAIR = { x: 2.0, z: 3.98, h: 0.34 };
 export const TV_AT = { x: 1.59, z: 0.1 };
 // the green sofa: he hops up onto its seat from the floor in front of it, and reads there facing the room
 export const READ_SEAT = { x: 0.78, z: 1.6, h: 0.43 }; // the right-hand seat: the open floor in front of the left one is boxed in by the coffee table
-export const READ_T = 18;
+export const READ_T = 9;
 const seatOf = (s: Sim) => (s.gameKind === "read" ? READ_SEAT : CHAIR);
 // the floor in front of where he sits, where he stops before hopping up (and hops back down to)
 const stageSpot = (s: Sim, obs: Obstacle[]) => (s.gameKind === "read" ? clampToFloor(1.5, 1.5, obs) : clampToFloor(CHAIR.x, 3.3, obs));
@@ -85,7 +97,7 @@ const abortGame = (s: Sim) => {
   s.ctlState = "home"; // a carried controller snaps back to its spot
 };
 export function startGame(s: Sim, obs: Obstacle[], idx: number, cx: number, cz: number, kind: "game" | "read" = "game") {
-  if (s.trick !== null || s.trickGo || gameBusy(s) || s.hop) return false;
+  if (trickBusy(s) || gameBusy(s) || s.hop) return false;
   s.ctl = idx;
   s.gameKind = kind;
   s.ctlAt = { x: cx, z: cz };
@@ -140,6 +152,10 @@ export function newSim(wander = true): Sim {
     stage: null,
     trick: null,
     trickGo: false,
+    boardFetch: false,
+    boardReturn: false,
+    boardState: "home",
+    boardT: 0,
     game: null,
     gameGo: false,
     gameSeat: false,
@@ -355,7 +371,7 @@ export function petBennett(s: Sim) {
   s.petted++;
   s.idleFor = 0;
   s.target = null;
-  s.trickGo = false;
+  abortBoard(s);
   s.gameGo = false;
   s.eating = null;
   setMode(s, "happy");
@@ -438,9 +454,32 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     s.yawTarget = -Math.PI / 4; // always faces the camera while he skates
     if (s.trick >= TRICK_T) {
       s.trick = null;
-      s.idleFor = 99;
-      s.nextWander = 40;
-      setMode(s, "idle");
+      s.idleFor = 0;
+      s.boardReturn = true; // carries the board back where it lives
+      const [bx, bz] = boardSpot(obs);
+      s.target = { x: bx, z: bz };
+      setMode(s, "walk");
+    }
+    return;
+  }
+
+  // picking the skateboard up off the floor / setting it down again
+  if (s.boardState === "lifting" || s.boardState === "placing") {
+    s.boardT += dt;
+    s.idleFor = 0;
+    s.yawTarget = Math.atan2(-(BOARD_AT.z - s.z), BOARD_AT.x - s.x);
+    if (s.boardT >= 0.9) {
+      if (s.boardState === "lifting") {
+        s.boardState = "carried";
+        s.trickGo = true; // now out to the open floor with it
+        s.target = { x: TRICK_SPOT.x, z: TRICK_SPOT.z };
+        setMode(s, "walk");
+      } else {
+        s.boardState = "home";
+        s.idleFor = 99; // then straight back to sleep
+        s.nextWander = 40;
+        setMode(s, "idle");
+      }
     }
     return;
   }
@@ -564,7 +603,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     case "idle":
     case "walk": {
       // the nearest snack that's landed
-      if (!s.eating && !s.trickGo && !s.gameGo && !s.fetchGo && !s.returnGo && !(s.target && s.target.exit)) {
+      if (!s.eating && !s.trickGo && !s.boardFetch && !s.boardReturn && !s.gameGo && !s.fetchGo && !s.returnGo && !(s.target && s.target.exit)) {
         let best: Snack | null = null;
         let bd = 1e9;
         for (const k of s.snacks) {
@@ -593,7 +632,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           if (!steer(s, dt, s.target.x, s.target.z, obs, 0.95)) {
             // wedged: give up on this target (and any snack goal) and settle
             s.target = null;
-            s.trickGo = false;
+            abortBoard(s);
             abortGame(s);
             if (s.goal) s.goal.claimed = false;
             s.goal = null;
@@ -637,6 +676,19 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           s.stage = { x: s.x, z: s.z };
           s.gameSeat = true;
           startHop(s, seatOf(s).x, seatOf(s).z, seatOf(s).h);
+        } else if (s.boardFetch) {
+          // at the board: reach down and pick it up
+          s.boardFetch = false;
+          s.target = null;
+          s.boardState = "lifting";
+          s.boardT = 0;
+          setMode(s, "idle");
+        } else if (s.boardReturn) {
+          s.boardReturn = false;
+          s.target = null;
+          s.boardState = "placing";
+          s.boardT = 0;
+          setMode(s, "idle");
         } else if (s.trickGo) {
           // at the spot: face the room and drop the board
           s.trickGo = false;

@@ -10,19 +10,21 @@ import { makeSnack, type Pose } from "./clay/bennett";
 import { makeSprite } from "./clay/sprite";
 import { BED_TOP, makeBed } from "./clay/bed";
 import { isNightInNYC } from "./clay/nyc";
+import { BOARD_SCALE } from "./clay/room";
 import { makeSkateboard } from "./clay/skate";
 import { blob, disposeKit, ball, clay } from "./clay/kit";
 import { createAmbience, type Ambience } from "./clay/ambience";
 import { ROOM, buildRoom } from "./clay/room";
 import { drawTv, tvGlow } from "./clay/tv";
-import { BED, MOUTH, SOFA, gameBusy, startGame, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
+import { BED, MOUTH, SOFA, gameBusy, startGame, startTrick, trickBusy, BOARD_AT, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
 
 // The second direction for the closed page: a soft clay diorama of the living room, seen from above
 // at an angle, lit like golden hour, with a day / night switch (night turns the lamps on and the city lights twinkle).
 // A little sprite lives in the room: you can pet it, feed it and play ball with it, and it falls asleep when left alone.
 
 type Mood = "none" | "love" | "sleep" | "eat" | "read";
-type Ui = { hearts: number; mood: Mood; petted: number; fed: number; played: number };
+type Ui = { hearts: number; mood: Mood; petted: number; fed: number; played: number; food: string };
+const FOOD_ICON: Record<string, string> = { cookie: "🍪", apple: "🍎", onigiri: "🍙" };
 
 // the sprite (and the Pet / Feed / Play buttons)
 const SHOW_DOG = true;
@@ -45,7 +47,7 @@ export function ClayOffline() {
   const bgRef = useRef<HTMLDivElement>(null);
   const tracked = useRef({ pet: false, feed: false, play: false, skate: false, game: false, read: false });
 
-  const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0 });
+  const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0, food: "" });
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [night, setNight] = useState(false);
@@ -328,6 +330,11 @@ export function ClayOffline() {
     let trickHeart = false;
     const tvCtx = room.tv.canvas.getContext("2d")!;
     // the controller he fetches for the easter egg: lifted off the console, carried in front of him, put back after
+    const boardHomeP = new THREE.Vector3(BOARD_AT.x, 0, BOARD_AT.z);
+    const boardHomeQ = new THREE.Quaternion();
+    const boardHoldP = new THREE.Vector3();
+    const boardHoldQ = new THREE.Quaternion();
+    const boardEuler = new THREE.Euler();
     let ctlAway = false;
     let ctlActive: (typeof room.items)[number] | null = null;
     const ctlHomeP = new THREE.Vector3();
@@ -382,7 +389,7 @@ export function ClayOffline() {
       }
     };
     const doSkate = () => {
-      if (!startTrick(sim)) return;
+      if (!startTrick(sim, obstacles)) return;
       if (!tracked.current.skate) {
         tracked.current.skate = true;
         track("offline-skate");
@@ -415,6 +422,8 @@ export function ClayOffline() {
     };
     const overDog = () => ray.intersectObject(dog.root, true).length > 0;
     // the two game controllers on the console are an easter egg: hover for a hint, click to play
+    // during an easter egg (console game, book, kickflip) he has his hands full: no snack on the cursor, no dropping one
+    const eggBusy = () => gameBusy(sim) || trickBusy(sim);
     const overController = () => ray.intersectObjects(room.controllerHits, false)[0] ?? null;
     const tipPos = new THREE.Vector3();
     const seatPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SOFA.h);
@@ -429,7 +438,8 @@ export function ClayOffline() {
       setNdc(e);
       const picked = overController();
       if (picked) {
-        doGame((picked.object.userData.ctl as number | undefined) ?? 0);
+        if (picked.object.userData.skate) doSkate();
+        else doGame((picked.object.userData.ctl as number | undefined) ?? 0);
         if (gameTipRef.current) gameTipRef.current.style.opacity = "0";
         return;
       }
@@ -437,6 +447,7 @@ export function ClayOffline() {
         doPet();
         return;
       }
+      if (eggBusy()) return;
       const sp = seatPoint();
       if (sp) {
         doFeed(sp.x, sp.z, SOFA.h);
@@ -447,12 +458,12 @@ export function ClayOffline() {
     };
     const onMove = (e: PointerEvent) => {
       setNdc(e);
-      const ctl = e.pointerType !== "touch" && !gameBusy(sim) ? overController() : null;
+      const ctl = e.pointerType !== "touch" && !eggBusy() ? overController() : null; // no hints while another easter egg is running
       const dogOver = SHOW_DOG && !ctl && overDog();
       canvas.style.cursor = dogOver || ctl ? "pointer" : "default";
       const tip = gameTipRef.current;
       if (tip) {
-        if (ctl && !ctl.object.userData.noTip) {
+        if (ctl && !ctl.object.userData.noTip && !(ctl.object.userData.skate && trickBusy(sim))) {
           if (gameTipText.current) gameTipText.current.textContent = (ctl.object.userData.tip as string) ?? "";
           ctl.object.getWorldPosition(tipPos).project(camera);
           const r = canvas.getBoundingClientRect();
@@ -464,7 +475,7 @@ export function ClayOffline() {
       const tr = treatRef.current;
       if (tr) {
         const spot = seatPoint() ?? floorPoint();
-        const ok = SHOW_DOG && !dogOver && !ctl && e.pointerType !== "touch" && !!spot && spot.x > 0.3 && spot.x < ROOM.W && spot.z > 0.3 && spot.z < ROOM.D && sim.snacks.filter((k) => k.bites < 3).length < 3;
+        const ok = SHOW_DOG && !eggBusy() && !dogOver && !ctl && e.pointerType !== "touch" && !!spot && spot.x > 0.3 && spot.x < ROOM.W && spot.z > 0.3 && spot.z < ROOM.D && sim.snacks.filter((k) => k.bites < 3).length < 3;
         if (ok) {
           const k = nextKind();
           if (tr.dataset.k !== k) {
@@ -549,7 +560,7 @@ export function ClayOffline() {
 
       step(sim, dt, obstacles);
       // face the pointer when he has nothing else to do (never during the kickflip or the console game: he has his own facing then)
-      if (sim.mode === "idle" && !sim.target && sim.trick === null && !sim.trickGo && !gameBusy(sim) && pointer.has && !dbg.noFace) {
+      if (sim.mode === "idle" && !sim.target && !trickBusy(sim) && !gameBusy(sim) && pointer.has && !dbg.noFace) {
         sim.yawTarget = Math.atan2(-(pointer.z - sim.z), pointer.x - sim.x);
       }
 
@@ -695,6 +706,7 @@ export function ClayOffline() {
       if (blinkIn < -0.14) blinkIn = 2.5 + Math.random() * 3;
       pose.wag = sim.mode === "happy" ? 15 : sim.mode === "walk" ? 6 : sim.mode === "eat" ? 4 : sim.mode === "sleep" ? 0.7 : 2.2;
       dog.setPose(pose);
+      dog.setHeadphones(sim.game !== null && sim.gameKind === "game"); // gaming headphones go on once he is in the chair
       const onBed = Math.hypot(sim.x - BED.x, sim.z - BED.z) < 0.3 ? 1 : 0;
       bedLift = lerp(bedLift, onBed, dt * 5);
       dog.root.position.set(sim.x, 0.03 + (BED_TOP - 0.01) * bedLift + sim.lift, sim.z);
@@ -780,8 +792,8 @@ export function ClayOffline() {
         const pop = tt < 0.35 ? 1 + 2.7 * Math.pow(tt / 0.35 - 1, 3) + 1.7 * Math.pow(tt / 0.35 - 1, 2) : 1;
         const out = clamp01((tt - 2.75) / 0.3);
         board.visible = true;
-        board.scale.setScalar(Math.max(0.001, pop * (1 - out)));
-        let sprY = 0.075;
+        board.scale.setScalar(Math.max(0.001, pop * (1 - out) * BOARD_SCALE));
+        let sprY = 0.075 + 0.0835 * (BOARD_SCALE - 1);
         let boardY = 0;
         let flip = 0;
         let sy = 1;
@@ -811,6 +823,35 @@ export function ClayOffline() {
         dog.root.scale.set(1, 1, 1);
       }
 
+      // the board he fetches: lifted off the floor, carried upright in front of him, put back after
+      {
+        const bs = sim.boardState;
+        const rb = room.restingBoard;
+        if (bs === "home") {
+          rb.visible = true;
+          rb.position.set(BOARD_AT.x, 0, BOARD_AT.z);
+          rb.rotation.set(0, 0, 0);
+        } else {
+          rb.visible = tt === null; // during the trick the board is the one under his feet
+          const bfx = Math.cos(sim.yaw);
+          const bfz = -Math.sin(sim.yaw);
+          const bob = sim.mode === "walk" ? Math.sin(pose.phase) * 0.012 : 0;
+          boardHoldP.set(sim.x + bfx * 0.34, sim.lift + 0.3 + bob, sim.z + bfz * 0.34);
+          boardHoldQ.setFromEuler(boardEuler.set(0, sim.yaw, 1.15, "YXZ")); // standing on its tail, nose up
+          if (bs === "carried") {
+            rb.position.copy(boardHoldP);
+            rb.quaternion.copy(boardHoldQ);
+          } else {
+            const u = clamp01(sim.boardT / 0.9);
+            const e = u * u * (3 - 2 * u);
+            const lifting = bs === "lifting";
+            rb.position.lerpVectors(lifting ? boardHomeP : boardHoldP, lifting ? boardHoldP : boardHomeP, e);
+            rb.position.y += 0.2 * Math.sin(Math.PI * u);
+            rb.quaternion.slerpQuaternions(lifting ? boardHomeQ : boardHoldQ, lifting ? boardHoldQ : boardHomeQ, e);
+          }
+        }
+      }
+
       // snacks
       const alive = new Set<number>();
       for (const sn of sim.snacks) {
@@ -836,6 +877,8 @@ export function ClayOffline() {
         }
       }
 
+      if (treatRef.current && treatRef.current.style.opacity !== "0" && eggBusy()) treatRef.current.style.opacity = "0";
+
       // overlay anchors: the message sits centred just under the room's front corner
       if (dockRef.current) {
         v.set(ROOM.W, -0.35, ROOM.D).project(camera);
@@ -851,8 +894,8 @@ export function ClayOffline() {
       place(bubbleRef.current, sim.x, 0.95 - 0.2 * pose.crouch + sim.lift, sim.z, "translate(-50%, -100%)");
       sim.atExit = null;
       const mood: Mood = sim.game !== null && sim.gameKind === "read" ? "read" : sim.mode === "sleep" ? "sleep" : t < lovedUntil ? "love" : sim.mode === "eat" ? "eat" : "none";
-      const next: Ui = { hearts: hearts(sim), mood, petted: sim.petted, fed: sim.fed, played };
-      const key = `${next.hearts}|${next.mood}|${next.petted}|${next.fed}|${next.played}`;
+      const next: Ui = { hearts: hearts(sim), mood, petted: sim.petted, fed: sim.fed, played, food: mood === "eat" && sim.eating ? (FOOD_ICON[sim.eating.kind] ?? "") : "" };
+      const key = `${next.hearts}|${next.mood}|${next.petted}|${next.fed}|${next.played}|${next.food}`;
       if (key !== uiKey) {
         uiKey = key;
         setUi(next);
@@ -900,6 +943,11 @@ export function ClayOffline() {
         tv: (t: number) => drawTv(tvCtx, t),
         tvCanvas: room.tv.canvas,
         clamp: (x: number, z: number) => clampToFloor(x, z, obstacles),
+        floorAt: (nx: number, ny: number) => {
+          ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+          const v = new THREE.Vector3();
+          return ray.ray.intersectPlane(floorPlane, v) ? [v.x, v.z] : null;
+        },
         focus: (x: number, y: number, z: number, zoom = 3) => {
           camera.position.copy(target).add(new THREE.Vector3(1, 0.88, 1).normalize().multiplyScalar(40)).add(new THREE.Vector3(x, y, z).sub(target));
           camera.lookAt(new THREE.Vector3(x, y, z));
@@ -935,7 +983,7 @@ export function ClayOffline() {
   }, []);
 
   const bubble =
-    ui.mood === "read" ? <span /> : ui.mood === "love" ? <Heart big /> : ui.mood === "sleep" ? <Skate /> : ui.mood === "eat" ? <Yum /> : null;
+    ui.mood === "read" ? <span /> : ui.mood === "love" ? <Heart big /> : ui.mood === "eat" ? <Yum icon={ui.food} /> : null;
 
   return (
     <main
@@ -1035,25 +1083,7 @@ export function ClayOffline() {
         {SHOW_DOG && bubble && (
           <div className="origin-bottom scale-[0.7] sm:scale-100">
             <div className="relative">
-              {ui.mood === "sleep" ? (
-                // he dreams of skateboarding: tap the dream and he wakes up to land a kickflip
-                <div key="skate" className="group relative">
-                  <span
-                    className="clay-glass clay-glass-sm pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100"
-                    style={{ color: night ? "#f7edff" : "#46315f" }}
-                  >
-                    do a kickflip!
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Dream of skateboarding: wake him for a kickflip"
-                    onClick={() => api.current?.skate()}
-                    className="clay-pop clay-glass clay-glass-sm pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full transition-transform hover:scale-110 active:scale-95"
-                  >
-                    <Skate />
-                  </button>
-                </div>
-              ) : ui.mood === "read" ? (
+              {ui.mood === "read" ? (
                 <div key="read" className="clay-pop clay-glass clay-glass-sm pointer-events-auto whitespace-nowrap rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-none" style={{ color: night ? "#f7edff" : "#46315f" }}>
                   <a href={GOODREADS_URL} target="_blank" rel="noopener noreferrer" onClick={() => track("offline-goodreads")} className="relative z-10 underline decoration-current/40 underline-offset-2 hover:decoration-current">
                     currently reading
@@ -1171,17 +1201,6 @@ function Heart({ empty = false, big = false }: { empty?: boolean; big?: boolean 
   );
 }
 
-function Skate() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
-      <path d="M2.5 9.5c1.2 0.6 1.6 2.4 3 3.4h15c1.4-1 1.8-2.8 3-3.4" fill="none" stroke="#2f8f89" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M2.5 9.5c1.2 0.6 1.6 2.4 3 3.4h15c1.4-1 1.8-2.8 3-3.4" fill="none" stroke="#5cc7bf" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="8" cy="17.4" r="2.5" fill="#f08aa6" stroke="#c4577a" strokeWidth="1" />
-      <circle cx="18" cy="17.4" r="2.5" fill="#f08aa6" stroke="#c4577a" strokeWidth="1" />
-    </svg>
-  );
-}
-
-function Yum() {
-  return <span className="text-xl font-bold">♪</span>;
+function Yum({ icon }: { icon: string }) {
+  return <span className="text-xl leading-none">{icon || "♪"}</span>;
 }

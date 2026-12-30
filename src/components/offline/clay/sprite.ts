@@ -38,6 +38,34 @@ export function makeSprite() {
     arms.push(a);
   }
 
+  // gaming headphones: a band over the head, big cushioned cups on the sides and a little mic boom. Hidden until needed.
+  const phones = new THREE.Group();
+  phones.position.y = 0.3;
+  phones.visible = false;
+  rig.add(phones);
+  const phoneShell = clay("#2c2a38", { rough: 0.4, bump: 0 });
+  const phonePad = clay("#4a4660", { rough: 0.8, bump: 0.1 });
+  const phoneGlow = clay("#ff6fa5", { rough: 0.3, bump: 0 });
+  const bandArc = Math.PI * 0.8;
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.027, 10, 40, bandArc), phoneShell);
+  band.rotation.z = Math.PI / 2 - bandArc / 2; // centred over the top
+  band.castShadow = true;
+  const bandHolder = new THREE.Group();
+  bandHolder.rotation.y = Math.PI / 2; // arc in the plane running ear to ear
+  bandHolder.add(band);
+  phones.add(bandHolder);
+  const cupAngle = bandArc / 2;
+  for (const side of [-1, 1]) {
+    const cy = 0.335 * Math.cos(cupAngle);
+    const cz = side * 0.335 * Math.sin(cupAngle);
+    ball(phones, 0.115, [0, cy, cz * 0.97], phoneShell, [1, 1.1, 0.6]);
+    ball(phones, 0.08, [0, cy, cz * 1.03], phoneGlow, [0.9, 0.95, 0.35]);
+    ball(phones, 0.105, [0, cy, cz * 0.88], phonePad, [1, 1.05, 0.5]);
+  }
+  // mic boom on the left cup, curling towards his mouth
+  ball(phones, 0.012, [0.07, 0.0, -0.3], phoneShell, [4.5, 1, 1]);
+  ball(phones, 0.02, [0.16, -0.03, -0.26], phoneGlow, [1, 1, 1]);
+
   // sprout on its head
   const sprout = new THREE.Group();
   sprout.position.set(0, 0.59, 0);
@@ -107,7 +135,10 @@ export function makeSprite() {
       if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose();
     });
   };
-  return { root, setPose, pickables, dispose };
+  const setHeadphones = (on: boolean) => {
+    phones.visible = on;
+  };
+  return { root, setPose, setHeadphones, pickables, dispose };
 }
 
 export type Sprite = ReturnType<typeof makeSprite>;

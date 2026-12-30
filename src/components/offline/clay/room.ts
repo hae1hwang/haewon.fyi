@@ -4,6 +4,7 @@
 
 import * as THREE from "three";
 import { TV_H, TV_W } from "./tv";
+import { makeSkateboard } from "./skate";
 import { add, ball, blob, box, canvasTexture, clay, cyl, pebble, type V3 } from "./kit";
 
 // real-world metres: a 4.8 m square living room with a 2.6 m ceiling
@@ -350,6 +351,7 @@ function tubeBetween(parent: THREE.Object3D, a: V3, b: V3, r: number, mat: THREE
 
 // ---------------------------------------------------------------- the room (everything in metres, real product sizes)
 
+export const BOARD_SCALE = 1.5; // the skateboard is drawn at this size everywhere
 export function buildRoom() {
   const { W, D, H, T } = ROOM;
   const g = new THREE.Group();
@@ -511,17 +513,27 @@ export function buildRoom() {
     const shape = (pn: Panel, wind: number, t: number) => {
       const pos = pn.geo.attributes.position;
       // a breeze through the open window pushes the lower part of the curtain out into the room, in slow, uneven gusts
-      const gust = wind * (0.55 + 0.3 * Math.sin(t * 0.42) + 0.15 * Math.sin(t * 0.97 + 1.3));
+      const gust = wind * (0.5 + 0.32 * Math.sin(t * 0.42) + 0.2 * Math.sin(t * 0.97 + 1.3) + 0.12 * Math.sin(t * 2.3 + 0.4));
       for (let i = 0; i < pos.count; i++) {
         const tt = pn.ts[i];
         const sv = pn.ss[i];
         const hang = 1 - sv; // 0 at the rod, 1 at the floor
         const fold = 0.038 * Math.sin(tt * pn.pleats * Math.PI * 2) * (0.7 + 0.5 * hang);
         const heavyHem = Math.min(1, sv / 0.22 + 0.35); // the weighted hem swings less
-        const lift = pn.sway * gust * Math.pow(hang, 1.4) * heavyHem * (0.55 + 0.45 * Math.sin(Math.PI * tt));
-        const bellied = pn.billow * Math.pow(hang, 1.3) * heavyHem * Math.sin(Math.PI * tt);
+        // the breeze runs through the cloth as soft waves travelling across and up it (not one bulge pushed in at a spot);
+        // the hem is weighted so it moves least, and the rod end stays put
+        const amp = pn.sway * 0.1 * gust * Math.pow(hang, 1.15) * heavyHem;
+        const wave =
+          0.55 * Math.sin(t * 1.15 - tt * 7.5 + sv * 2.6) +
+          0.3 * Math.sin(t * 0.8 + tt * 12.5 - sv * 4.2 + 1.7) +
+          0.15 * Math.sin(t * 1.9 - tt * 3.2 - sv * 6.1 + 0.6);
+        // the whole curtain fills and billows into the room; how much, shifts slowly along and up the cloth so it rolls instead of pushing at one point
+        const fill = 0.27 * gust * Math.pow(hang, 1.25) * heavyHem * (0.4 + 0.6 * Math.sin(Math.PI * tt)) * (0.75 + 0.25 * Math.sin(t * 0.9 - tt * 4.2 + sv * 1.8));
+        const lift = amp * wave + fill;
+        const bellied = 0;
+        const ripple = 0;
         const slide = 0.05 * gust * hang * Math.sin(t * 0.5 + tt * 1.5); // the whole panel drifts a little sideways
-        pos.setXYZ(i, rodX + 0.02 + fold + bellied + lift, sv * pn.hgt, pn.za + tt * pn.w + slide * (0.5 - Math.abs(tt - 0.5)));
+        pos.setXYZ(i, rodX + 0.02 + fold + bellied + lift + ripple, sv * pn.hgt, pn.za + tt * pn.w + slide * (0.5 - Math.abs(tt - 0.5)));
       }
       pos.needsUpdate = true;
       pn.geo.computeVertexNormals();
@@ -551,7 +563,7 @@ export function buildRoom() {
       }
     };
     panel(0.06, 0.66, 4, 0.03, 0.05); // right of the sofa (by the corner table)
-    panel(4.12, 4.74, 4, 0.14, 0.8); // left of the sofa, by the open window: billows and sways
+    panel(4.12, 4.74, 4, 0.2, 1.0); // left of the sofa, by the open window: billows and sways
     windCurtains = (wind: number, t: number) => {
       for (const pn of panels) shape(pn, wind, t);
     };
@@ -1041,7 +1053,7 @@ export function buildRoom() {
       hit.position.set(at[0], at[1], at[2]);
       hit.visible = false;
       hit.userData.ctl = items.length;
-      hit.userData.tip = "read";
+      hit.userData.tip = "read!";
       b.parent.add(hit);
       controllerHits.push(hit);
       items.push({ grp: b.grp, parent: b.parent, pos: b.grp.position.clone(), rotY: b.rotY, scale: 1, kind: "read", cover: b.cover });
@@ -1075,7 +1087,29 @@ export function buildRoom() {
     }
   };
 
-  return { group: g, obstacles, controllerHits, items, openBook: { grp: openBook, cover: openCover }, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
+  // the sprite's skateboard, left on the floor in front of the bike
+  const restingBoard = makeSkateboard();
+  restingBoard.position.set(4.28, 0, 0.68);
+  restingBoard.scale.setScalar(BOARD_SCALE);
+  restingBoard.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      (o as THREE.Mesh).castShadow = true;
+      (o as THREE.Mesh).receiveShadow = true;
+    }
+  });
+  g.add(restingBoard);
+  // hovering or tapping the board is the kickflip easter egg
+  const boardHit = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.3, 0.4), new THREE.MeshBasicMaterial());
+  boardHit.position.set(4.28, 0.1, 0.68);
+  boardHit.rotation.y = 0;
+  boardHit.visible = false;
+  boardHit.userData.skate = true;
+  boardHit.userData.tip = "do a kickflip!";
+  g.add(boardHit);
+  controllerHits.push(boardHit);
+
+
+  return { group: g, obstacles, controllerHits, restingBoard, items, openBook: { grp: openBook, cover: openCover }, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
 }
 
 // where the dog may walk
