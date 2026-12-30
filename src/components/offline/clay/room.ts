@@ -3,6 +3,7 @@
 // y is up. The camera looks in from +x, +z.
 
 import * as THREE from "three";
+import { TV_H, TV_W } from "./tv";
 import { add, ball, blob, box, canvasTexture, clay, cyl, pebble, type V3 } from "./kit";
 
 // real-world metres: a 4.8 m square living room with a 2.6 m ceiling
@@ -699,6 +700,20 @@ export function buildRoom() {
   const tvx = 1.59; // console starts about half a foot (14 cm) from the corner table
   box(g, [1.45, 0.83, 0.04], [tvx, 1.3, 0.07], clay("#121016", { rough: 0.2, bump: 0 }), 0.015);
   box(g, [1.4, 0.78, 0.01], [tvx, 1.3, 0.095], clay("#1a1424", { rough: 0.08, bump: 0, metal: 0.2 }), 0.005);
+  // the screen the easter egg plays on: dark and hidden until he sits down with a controller
+  const tvCanvas = document.createElement("canvas");
+  tvCanvas.width = TV_W;
+  tvCanvas.height = TV_H;
+  const tvTex = new THREE.CanvasTexture(tvCanvas);
+  tvTex.colorSpace = THREE.SRGBColorSpace;
+  const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.78), new THREE.MeshBasicMaterial({ map: tvTex, toneMapped: false }));
+  tvScreen.position.set(tvx, 1.3, 0.102);
+  tvScreen.visible = false;
+  g.add(tvScreen);
+  const tvLight = new THREE.PointLight(0x9db4ff, 0, 0, 1.4); // lit from the start (at 0) so switching it on never recompiles the room
+  tvLight.position.set(tvx, 1.3, 0.75);
+  g.add(tvLight);
+  const controllerHits: THREE.Mesh[] = [];
   const usm = new THREE.Group();
   usm.scale.setScalar(1.05); // 5% bigger, scaled about its left end at the wall
   usm.position.set((tvx - 0.75) * (1 - 1.05), 0, 0.06 * (1 - 1.05));
@@ -958,6 +973,12 @@ export function buildRoom() {
       for (const [dx, dz] of [[0.016, 0.038], [0.004, 0.049], [-0.008, 0.038], [0.004, 0.027]] as const) ball(grp, 0.0042, [dx, 0.031, dz], clay(accent, { bump: 0 })); // face buttons
       ball(grp, 0.005, [0.018, 0.03, -0.004], dark); // centre button
       grp.scale.setScalar(1.25);
+      // a roomy invisible target so a small controller is easy to hover and tap
+      const hitMesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial());
+      hitMesh.position.set(0, 0.02, 0);
+      hitMesh.visible = false;
+      grp.add(hitMesh);
+      controllerHits.push(hitMesh);
     };
 
     // coffee table (children of `ct`, which is scaled about its centre; top surface at y = 0.3865)
@@ -1005,7 +1026,7 @@ export function buildRoom() {
     }
   };
 
-  return { group: g, obstacles, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
+  return { group: g, obstacles, controllerHits, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
 }
 
 // where the dog may walk

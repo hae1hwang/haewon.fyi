@@ -3,6 +3,7 @@
 
 import { WALK, type Obstacle } from "./room";
 import type { SnackKind } from "./bennett";
+import { GAME_T } from "./tv";
 
 export type Mode = "idle" | "walk" | "eat" | "happy" | "sleep" | "startled";
 
@@ -37,6 +38,9 @@ export type Sim = {
   stage: { x: number; z: number } | null; // the floor spot he hopped up from
   trick: number | null; // seconds into a skateboard kickflip, or null
   trickGo: boolean; // walking out to the open floor to do it
+  game: number | null; // seconds into playing the console, sat on the yellow chair
+  gameGo: boolean; // walking over to the chair to do it
+  gameSeat: boolean; // hopping up onto the chair
   strolls: number; // little walks still to take after a snack before he settles down
 };
 
@@ -49,6 +53,23 @@ export function startTrick(s: Sim) {
   s.trickGo = true; // wakes up and walks out to the spot first
   s.target = { x: TRICK_SPOT.x, z: TRICK_SPOT.z };
   s.idleFor = 0;
+  setMode(s, "walk");
+  return true;
+}
+
+// the yellow chair: he walks to the floor in front of it, hops up and plays facing the TV
+export const CHAIR = { x: 2.0, z: 3.98, h: 0.34 };
+export const TV_AT = { x: 1.59, z: 0.1 };
+export function startGame(s: Sim, obs: Obstacle[]) {
+  if (s.trick !== null || s.trickGo || s.game !== null || s.gameGo || s.hop) return false;
+  const [fx, fz] = clampToFloor(CHAIR.x, 3.3, obs);
+  s.gameGo = true;
+  s.stage = null;
+  s.target = { x: fx, z: fz };
+  s.idleFor = 0;
+  if (s.goal) s.goal.claimed = false;
+  s.goal = null;
+  s.eating = null;
   setMode(s, "walk");
   return true;
 }
@@ -92,6 +113,9 @@ export function newSim(wander = true): Sim {
     stage: null,
     trick: null,
     trickGo: false,
+    game: null,
+    gameGo: false,
+    gameSeat: false,
     strolls: 0,
   };
 }
@@ -293,10 +317,12 @@ export function dropSnack(s: Sim, obs: Obstacle[], atX?: number, atZ?: number, k
 }
 
 export function petBennett(s: Sim) {
+  if (s.game !== null || s.gameSeat) return false; // he's busy playing
   s.petted++;
   s.idleFor = 0;
   s.target = null;
   s.trickGo = false;
+  s.gameGo = false;
   s.eating = null;
   setMode(s, "happy");
   s.events.push("heart");
@@ -384,6 +410,21 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     return;
   }
 
+  // playing the console on the yellow chair: the renderer plays the TV; when it's over he hops back down
+  if (s.game !== null && !s.hop) {
+    s.game += dt;
+    s.idleFor = 0;
+    s.yawTarget = Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x);
+    if (s.game >= GAME_T) {
+      s.game = null;
+      s.strolls = 1;
+      s.nextWander = 2;
+      if (s.stage) startHop(s, s.stage.x, s.stage.z, 0);
+      setMode(s, "idle");
+    }
+    return;
+  }
+
   // mid-hop: a springy arc between the floor and the sofa
   if (s.hop) {
     const h = s.hop;
@@ -397,7 +438,13 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     if (u >= 1) {
       s.lift = h.tl;
       s.hop = null;
-      if (h.tl > 0 && s.goal && s.snacks.includes(s.goal)) {
+      if (s.gameSeat) {
+        s.gameSeat = false;
+        s.game = 0;
+        s.yawTarget = Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x);
+        s.yaw = s.yawTarget;
+        setMode(s, "idle");
+      } else if (h.tl > 0 && s.goal && s.snacks.includes(s.goal)) {
         s.yawTarget = Math.PI;
         s.eating = s.goal;
         s.goal.claimed = true;
@@ -455,7 +502,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     case "idle":
     case "walk": {
       // the nearest snack that's landed
-      if (!s.eating && !s.trickGo && !(s.target && s.target.exit)) {
+      if (!s.eating && !s.trickGo && !s.gameGo && !(s.target && s.target.exit)) {
         let best: Snack | null = null;
         let bd = 1e9;
         for (const k of s.snacks) {
@@ -485,6 +532,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
             // wedged: give up on this target (and any snack goal) and settle
             s.target = null;
             s.trickGo = false;
+            s.gameGo = false;
             if (s.goal) s.goal.claimed = false;
             s.goal = null;
             s.snacks = s.snacks.filter((k) => k.age < 12 || k.bites > 0);
@@ -507,6 +555,13 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           goal.claimed = true;
           s.biteT = 0;
           setMode(s, "eat");
+        } else if (s.gameGo) {
+          // at the foot of the chair: hop up onto it
+          s.gameGo = false;
+          s.target = null;
+          s.stage = { x: s.x, z: s.z };
+          s.gameSeat = true;
+          startHop(s, CHAIR.x, CHAIR.z, CHAIR.h);
         } else if (s.trickGo) {
           // at the spot: face the room and drop the board
           s.trickGo = false;

@@ -13,7 +13,8 @@ import { makeSkateboard } from "./clay/skate";
 import { blob, disposeKit, ball, clay } from "./clay/kit";
 import { createAmbience, type Ambience } from "./clay/ambience";
 import { ROOM, buildRoom } from "./clay/room";
-import { BED, MOUTH, SOFA, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
+import { drawTv, tvGlow } from "./clay/tv";
+import { BED, MOUTH, SOFA, startGame, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
 
 // The second direction for the closed page: a soft clay diorama of the living room, seen from above
 // at an angle, lit like golden hour, with a day / night switch (night turns the lamps on and the city lights twinkle).
@@ -33,12 +34,13 @@ export function ClayOffline() {
   const dockRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const treatRef = useRef<HTMLDivElement>(null);
-  const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void } | null>(null);
+  const gameTipRef = useRef<HTMLDivElement>(null);
+  const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void; game: () => void } | null>(null);
   const nightRef = useRef(false);
   const soundRef = useRef(false);
   const audio = useRef<Ambience | null>(null);
   const bgRef = useRef<HTMLDivElement>(null);
-  const tracked = useRef({ pet: false, feed: false, play: false, skate: false });
+  const tracked = useRef({ pet: false, feed: false, play: false, skate: false, game: false });
 
   const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0 });
   const [failed, setFailed] = useState(false);
@@ -319,6 +321,7 @@ export function ClayOffline() {
     let lovedUntil = 0;
     let bedLift = 1;
     let trickHeart = false;
+    const tvCtx = room.tv.canvas.getContext("2d")!;
     let blinkIn = 2;
     let lastPet = -9;
     let last = performance.now();
@@ -372,7 +375,15 @@ export function ClayOffline() {
         track("offline-skate");
       }
     };
+    const doGame = () => {
+      if (!startGame(sim, obstacles)) return;
+      if (!tracked.current.game) {
+        tracked.current.game = true;
+        track("offline-game");
+      }
+    };
     api.current = {
+      game: doGame,
       skate: doSkate,
       feed: () => doFeed(),
       pet: doPet,
@@ -385,6 +396,9 @@ export function ClayOffline() {
       ray.setFromCamera(ndc, camera);
     };
     const overDog = () => ray.intersectObject(dog.root, true).length > 0;
+    // the two game controllers on the console are an easter egg: hover for a hint, click to play
+    const overController = () => ray.intersectObjects(room.controllerHits, false)[0] ?? null;
+    const tipPos = new THREE.Vector3();
     const seatPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SOFA.h);
     const seatPoint = () => {
       if (!ray.ray.intersectPlane(seatPlane, hit)) return null;
@@ -395,6 +409,11 @@ export function ClayOffline() {
     const onDown = (e: PointerEvent) => {
       if (!SHOW_DOG) return;
       setNdc(e);
+      if (overController()) {
+        doGame();
+        if (gameTipRef.current) gameTipRef.current.style.opacity = "0";
+        return;
+      }
       if (overDog()) {
         doPet();
         return;
@@ -409,13 +428,23 @@ export function ClayOffline() {
     };
     const onMove = (e: PointerEvent) => {
       setNdc(e);
-      const dogOver = SHOW_DOG && overDog();
-      canvas.style.cursor = dogOver ? "pointer" : "default";
+      const ctl = e.pointerType !== "touch" && sim.game === null && !sim.gameGo ? overController() : null;
+      const dogOver = SHOW_DOG && !ctl && overDog();
+      canvas.style.cursor = dogOver || ctl ? "pointer" : "default";
+      const tip = gameTipRef.current;
+      if (tip) {
+        if (ctl) {
+          ctl.object.getWorldPosition(tipPos).project(camera);
+          const r = canvas.getBoundingClientRect();
+          tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)`;
+          tip.style.opacity = "1";
+        } else tip.style.opacity = "0";
+      }
       // the next treat rides at the cursor's tip wherever a snack can be dropped
       const tr = treatRef.current;
       if (tr) {
         const spot = seatPoint() ?? floorPoint();
-        const ok = SHOW_DOG && !dogOver && e.pointerType !== "touch" && !!spot && spot.x > 0.3 && spot.x < ROOM.W && spot.z > 0.3 && spot.z < ROOM.D && sim.snacks.filter((k) => k.bites < 3).length < 3;
+        const ok = SHOW_DOG && !dogOver && !ctl && e.pointerType !== "touch" && !!spot && spot.x > 0.3 && spot.x < ROOM.W && spot.z > 0.3 && spot.z < ROOM.D && sim.snacks.filter((k) => k.bites < 3).length < 3;
         if (ok) {
           const k = nextKind();
           if (tr.dataset.k !== k) {
@@ -441,6 +470,7 @@ export function ClayOffline() {
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     const onLeave = () => {
+      if (gameTipRef.current) gameTipRef.current.style.opacity = "0";
       if (treatRef.current) treatRef.current.style.opacity = "0";
     };
     canvas.addEventListener("pointerleave", onLeave);
@@ -636,7 +666,7 @@ export function ClayOffline() {
       pose.t = t;
       pose.walk = lerp(pose.walk, walking ? 1 : 0, dt * 8);
       if (walking) pose.phase += dt * 11;
-      pose.crouch = lerp(pose.crouch, sim.mode === "sleep" ? 1 : 0, dt * 3);
+      pose.crouch = lerp(pose.crouch, sim.mode === "sleep" ? 1 : sim.game !== null ? 0.4 : 0, dt * 3);
       pose.headDown = lerp(pose.headDown, sim.mode === "eat" ? 0.92 + 0.08 * Math.sin(t * 14) : 0, dt * 9);
       const tt = sim.trick;
       pose.happy = lerp(pose.happy, sim.mode === "happy" || (tt !== null && tt > 2.05 && tt < 2.8) ? 1 : 0, dt * 10);
@@ -651,6 +681,20 @@ export function ClayOffline() {
       dog.root.rotation.y = sim.yaw;
       dogShadow.position.set(sim.x, 0.02 + sim.lift * (sim.hop ? 0 : 1), sim.z);
       dogShadow.scale.setScalar(1 + 0.25 * pose.crouch);
+
+      // the TV: switches on while he plays, shows the title and a short clip, then switches off again
+      {
+        const tv = room.tv;
+        if (sim.game !== null) {
+          const on = drawTv(tvCtx, sim.game);
+          tv.screen.visible = on;
+          if (on) tv.tex.needsUpdate = true;
+          tv.light.intensity = tvGlow(sim.game) * 7;
+        } else {
+          if (tv.screen.visible) tv.screen.visible = false;
+          tv.light.intensity = 0;
+        }
+      }
 
       // kickflip: the board pops up under him, he crouches, ollies, the board flips once, he lands on it
       if (tt !== null) {
@@ -775,6 +819,8 @@ export function ClayOffline() {
       (window as unknown as Record<string, unknown>).__clay = {
         sim,
         dbg,
+        tv: (t: number) => drawTv(tvCtx, t),
+        tvCanvas: room.tv.canvas,
         focus: (x: number, y: number, z: number, zoom = 3) => {
           camera.position.copy(target).add(new THREE.Vector3(1, 0.88, 1).normalize().multiplyScalar(40)).add(new THREE.Vector3(x, y, z).sub(target));
           camera.lookAt(new THREE.Vector3(x, y, z));
@@ -895,6 +941,14 @@ export function ClayOffline() {
       </div>
 
       {/* the treat that rides at the cursor */}
+      <div
+        ref={gameTipRef}
+        aria-hidden
+        className="clay-glass clay-glass-sm pointer-events-none fixed left-0 top-0 z-30 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-opacity duration-150"
+        style={{ color: night ? "#f7edff" : "#46315f" }}
+      >
+        <span className="relative z-10">play Grand Theft Haewon!</span>
+      </div>
       <div ref={treatRef} aria-hidden className="pointer-events-none fixed left-0 top-0 z-30 text-[22px] leading-none opacity-0 transition-opacity duration-150 will-change-transform" style={{ filter: "drop-shadow(0 2px 3px rgba(95,60,150,.35))" }} />
 
       {/* thought bubble that follows him */}
