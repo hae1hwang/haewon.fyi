@@ -540,8 +540,8 @@ export function ClayOffline() {
       mixLights(nightAmt);
 
       step(sim, dt, obstacles);
-      // face the pointer when he has nothing else to do (never during the kickflip: he faces the viewer then)
-      if (sim.mode === "idle" && !sim.target && sim.trick === null && !sim.trickGo && pointer.has && !dbg.noFace) {
+      // face the pointer when he has nothing else to do (never during the kickflip or the console game: he has his own facing then)
+      if (sim.mode === "idle" && !sim.target && sim.trick === null && !sim.trickGo && !gameBusy(sim) && pointer.has && !dbg.noFace) {
         sim.yawTarget = Math.atan2(-(pointer.z - sim.z), pointer.x - sim.x);
       }
 
