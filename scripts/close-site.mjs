@@ -1,6 +1,6 @@
 // Runs automatically after `npm run build` (npm's "postbuild"). If the site is closed
 // (CLOSED in src/data/offline.ts), it deletes everything from the built `out/` folder except the
-// offline page and what it needs, so no image, PDF or file can be reached by typing its address.
+// closed page and what it needs (the /offline and /offline-clay preview pages are dev-only, so they're removed too), so no image, PDF or file can be reached by typing its address.
 // When the site is open it does nothing.
 import { readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +18,6 @@ const keep = [
   /^index\.(html|txt)$/,
   /^404\.html$/,
   /^_not-found/,
-  /^offline/,
   /^favicon\.ico$/,
   /^(opengraph|twitter)-image\.png$/,
   /^CNAME$/,
