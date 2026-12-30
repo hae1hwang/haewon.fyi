@@ -14,7 +14,7 @@ import { blob, disposeKit, ball, clay } from "./clay/kit";
 import { createAmbience, type Ambience } from "./clay/ambience";
 import { ROOM, buildRoom } from "./clay/room";
 import { drawTv, tvGlow } from "./clay/tv";
-import { BED, MOUTH, SOFA, startGame, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
+import { BED, MOUTH, SOFA, gameBusy, startGame, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
 
 // The second direction for the closed page: a soft clay diorama of the living room, seen from above
 // at an angle, lit like golden hour, with a day / night switch (night turns the lamps on and the city lights twinkle).
@@ -35,7 +35,7 @@ export function ClayOffline() {
   const bubbleRef = useRef<HTMLDivElement>(null);
   const treatRef = useRef<HTMLDivElement>(null);
   const gameTipRef = useRef<HTMLDivElement>(null);
-  const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void; game: () => void } | null>(null);
+  const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void; game: (i?: number) => void } | null>(null);
   const nightRef = useRef(false);
   const soundRef = useRef(false);
   const audio = useRef<Ambience | null>(null);
@@ -322,6 +322,14 @@ export function ClayOffline() {
     let bedLift = 1;
     let trickHeart = false;
     const tvCtx = room.tv.canvas.getContext("2d")!;
+    // the controller he fetches for the easter egg: lifted off the console, carried in front of him, put back after
+    let ctlAway = false;
+    let ctlActive: (typeof room.controllers)[number] | null = null;
+    const ctlHomeP = new THREE.Vector3();
+    const ctlHomeQ = new THREE.Quaternion();
+    const ctlHoldP = new THREE.Vector3();
+    const ctlHoldQ = new THREE.Quaternion();
+    const ctlEuler = new THREE.Euler();
     let blinkIn = 2;
     let lastPet = -9;
     let last = performance.now();
@@ -375,15 +383,18 @@ export function ClayOffline() {
         track("offline-skate");
       }
     };
-    const doGame = () => {
-      if (!startGame(sim, obstacles)) return;
+    const ctlWorld = new THREE.Vector3();
+    const doGame = (idx = 0) => {
+      const c = room.controllers[idx];
+      c.grp.getWorldPosition(ctlWorld);
+      if (!startGame(sim, obstacles, idx, ctlWorld.x, ctlWorld.z)) return;
       if (!tracked.current.game) {
         tracked.current.game = true;
         track("offline-game");
       }
     };
     api.current = {
-      game: doGame,
+      game: (i) => doGame(i),
       skate: doSkate,
       feed: () => doFeed(),
       pet: doPet,
@@ -409,8 +420,9 @@ export function ClayOffline() {
     const onDown = (e: PointerEvent) => {
       if (!SHOW_DOG) return;
       setNdc(e);
-      if (overController()) {
-        doGame();
+      const picked = overController();
+      if (picked) {
+        doGame((picked.object.userData.ctl as number | undefined) ?? 0);
         if (gameTipRef.current) gameTipRef.current.style.opacity = "0";
         return;
       }
@@ -428,15 +440,13 @@ export function ClayOffline() {
     };
     const onMove = (e: PointerEvent) => {
       setNdc(e);
-      const ctl = e.pointerType !== "touch" && sim.game === null && !sim.gameGo ? overController() : null;
+      const ctl = e.pointerType !== "touch" && !gameBusy(sim) ? overController() : null;
       const dogOver = SHOW_DOG && !ctl && overDog();
       canvas.style.cursor = dogOver || ctl ? "pointer" : "default";
       const tip = gameTipRef.current;
       if (tip) {
-        if (ctl) {
-          ctl.object.getWorldPosition(tipPos);
-          tipPos.y += (ctl.object.userData.tipLift as number | undefined) ?? 0;
-          tipPos.project(camera);
+        if (ctl && !ctl.object.userData.noTip) {
+          ctl.object.getWorldPosition(tipPos).project(camera);
           const r = canvas.getBoundingClientRect();
           tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)`;
           tip.style.opacity = "1";
@@ -695,6 +705,49 @@ export function ClayOffline() {
         } else {
           if (tv.screen.visible) tv.screen.visible = false;
           tv.light.intensity = 0;
+        }
+      }
+
+      {
+        const st = sim.ctlState;
+        const cc = sim.ctl >= 0 ? room.controllers[sim.ctl] : null;
+        if (cc && st !== "home") {
+          if (!ctlAway) {
+            cc.grp.getWorldPosition(ctlHomeP);
+            cc.grp.getWorldQuaternion(ctlHomeQ);
+            scene.attach(cc.grp);
+            ctlAway = true;
+            ctlActive = cc;
+          }
+          // held in front of his tummy, tilted up a little while he plays
+          const playing = sim.game !== null;
+          const fx = Math.cos(sim.yaw);
+          const fz = -Math.sin(sim.yaw);
+          const bob = sim.mode === "walk" ? Math.sin(pose.phase) * 0.012 : playing ? Math.sin(t * 19) * 0.006 : 0;
+          ctlHoldP.set(sim.x + fx * 0.3, sim.lift + 0.27 + bob, sim.z + fz * 0.3);
+          ctlEuler.set(playing ? Math.sin(t * 13) * 0.05 : 0, sim.yaw, playing ? 0.45 : 0.15, "YXZ");
+          ctlHoldQ.setFromEuler(ctlEuler);
+          if (st === "carried") {
+            cc.grp.position.copy(ctlHoldP);
+            cc.grp.quaternion.copy(ctlHoldQ);
+          } else {
+            const u = clamp01(sim.ctlT / 0.9);
+            const e = u * u * (3 - 2 * u);
+            const from = st === "lifting" ? ctlHomeP : ctlHoldP;
+            const to = st === "lifting" ? ctlHoldP : ctlHomeP;
+            cc.grp.position.lerpVectors(from, to, e);
+            cc.grp.position.y += 0.28 * Math.sin(Math.PI * u);
+            if (st === "lifting") cc.grp.quaternion.slerpQuaternions(ctlHomeQ, ctlHoldQ, e);
+            else cc.grp.quaternion.slerpQuaternions(ctlHoldQ, ctlHomeQ, e);
+          }
+        } else if (ctlAway && ctlActive) {
+          // back on the console exactly where it started
+          ctlActive.parent.add(ctlActive.grp);
+          ctlActive.grp.position.copy(ctlActive.pos);
+          ctlActive.grp.rotation.set(0, ctlActive.rotY, 0);
+          ctlActive.grp.scale.setScalar(1.25);
+          ctlAway = false;
+          ctlActive = null;
         }
       }
 

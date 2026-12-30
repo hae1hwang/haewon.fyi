@@ -714,11 +714,12 @@ export function buildRoom() {
   tvLight.position.set(tvx, 1.3, 0.75);
   g.add(tvLight);
   const controllerHits: THREE.Mesh[] = [];
+  const controllers: { grp: THREE.Group; parent: THREE.Object3D; pos: THREE.Vector3; rotY: number }[] = [];
   // the whole TV is a tap target too
   const tvHit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   tvHit.position.set(tvx, 1.3, 0.11);
   tvHit.visible = false;
-  tvHit.userData.tipLift = 0.55; // the hint floats above the set, not over the picture
+  tvHit.userData.noTip = true; // clicking it plays too, but only the controllers show the hover hint
   g.add(tvHit);
   controllerHits.push(tvHit);
   const usm = new THREE.Group();
@@ -984,8 +985,10 @@ export function buildRoom() {
       const hitMesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial());
       hitMesh.position.set(0, 0.02, 0);
       hitMesh.visible = false;
+      hitMesh.userData.ctl = controllers.length; // which controller this target belongs to
       grp.add(hitMesh);
       controllerHits.push(hitMesh);
+      controllers.push({ grp, parent, pos: grp.position.clone(), rotY });
     };
 
     // coffee table (children of `ct`, which is scaled about its centre; top surface at y = 0.3865)
@@ -1033,7 +1036,7 @@ export function buildRoom() {
     }
   };
 
-  return { group: g, obstacles, controllerHits, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
+  return { group: g, obstacles, controllerHits, controllers, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
 }
 
 // where the dog may walk

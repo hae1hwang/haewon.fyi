@@ -41,6 +41,12 @@ export type Sim = {
   game: number | null; // seconds into playing the console, sat on the yellow chair
   gameGo: boolean; // walking over to the chair to do it
   gameSeat: boolean; // hopping up onto the chair
+  fetchGo: boolean; // walking to the console to pick up a controller
+  returnGo: boolean; // walking the controller back to the console afterwards
+  ctl: number; // which controller he's dealing with (-1 none)
+  ctlState: "home" | "lifting" | "carried" | "placing";
+  ctlT: number;
+  ctlAt: { x: number; z: number }; // where that controller sits on the console
   strolls: number; // little walks still to take after a snack before he settles down
 };
 
@@ -60,10 +66,21 @@ export function startTrick(s: Sim) {
 // the yellow chair: he walks to the floor in front of it, hops up and plays facing the TV
 export const CHAIR = { x: 2.0, z: 3.98, h: 0.34 };
 export const TV_AT = { x: 1.59, z: 0.1 };
-export function startGame(s: Sim, obs: Obstacle[]) {
-  if (s.trick !== null || s.trickGo || s.game !== null || s.gameGo || s.hop) return false;
-  const [fx, fz] = clampToFloor(CHAIR.x, 3.3, obs);
-  s.gameGo = true;
+export const gameBusy = (s: Sim) => s.game !== null || s.gameSeat || s.gameGo || s.fetchGo || s.returnGo || s.ctlState !== "home";
+// where he stands to reach the console, in front of controller `at`
+const consoleSpot = (s: Sim, obs: Obstacle[]) => clampToFloor(s.ctlAt.x, 1.05, obs);
+const abortGame = (s: Sim) => {
+  s.gameGo = s.fetchGo = s.returnGo = s.gameSeat = false;
+  s.game = null;
+  s.ctl = -1;
+  s.ctlState = "home"; // a carried controller snaps back to its spot
+};
+export function startGame(s: Sim, obs: Obstacle[], idx: number, cx: number, cz: number) {
+  if (s.trick !== null || s.trickGo || gameBusy(s) || s.hop) return false;
+  s.ctl = idx;
+  s.ctlAt = { x: cx, z: cz };
+  const [fx, fz] = consoleSpot(s, obs);
+  s.fetchGo = true; // first he fetches a controller from the console
   s.stage = null;
   s.target = { x: fx, z: fz };
   s.idleFor = 0;
@@ -116,6 +133,12 @@ export function newSim(wander = true): Sim {
     game: null,
     gameGo: false,
     gameSeat: false,
+    fetchGo: false,
+    returnGo: false,
+    ctl: -1,
+    ctlState: "home",
+    ctlT: 0,
+    ctlAt: { x: 1.4, z: 0.4 },
     strolls: 0,
   };
 }
@@ -317,7 +340,7 @@ export function dropSnack(s: Sim, obs: Obstacle[], atX?: number, atZ?: number, k
 }
 
 export function petBennett(s: Sim) {
-  if (s.game !== null || s.gameSeat) return false; // he's busy playing
+  if (gameBusy(s)) return false; // he's busy with the console
   s.petted++;
   s.idleFor = 0;
   s.target = null;
@@ -387,6 +410,7 @@ function steer(s: Sim, dt: number, tx: number, tz: number, obs: Obstacle[], spee
 
 export function step(s: Sim, dt: number, obs: Obstacle[]) {
   s.modeT += dt;
+  if (s.mode !== "walk") stuck.delete(s); // the wedge check only counts while he's really walking
   s.idleFor += dt;
   s.hunger = Math.min(100, s.hunger + dt * 0.32);
   for (const k of s.snacks) k.age += dt;
@@ -410,6 +434,29 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     return;
   }
 
+  // picking a controller up off the console / putting it back
+  if (s.ctlState === "lifting" || s.ctlState === "placing") {
+    s.ctlT += dt;
+    s.idleFor = 0;
+    s.yawTarget = Math.atan2(-(s.ctlAt.z - s.z), s.ctlAt.x - s.x);
+    if (s.ctlT >= 0.9) {
+      if (s.ctlState === "lifting") {
+        s.ctlState = "carried";
+        const [cx, cz] = clampToFloor(CHAIR.x, 3.3, obs);
+        s.gameGo = true; // now off to the chair with it
+        s.target = { x: cx, z: cz };
+        setMode(s, "walk");
+      } else {
+        s.ctlState = "home";
+        s.ctl = -1;
+        s.strolls = 1;
+        s.nextWander = 2;
+        setMode(s, "idle");
+      }
+    }
+    return;
+  }
+
   // playing the console on the yellow chair: the renderer plays the TV; when it's over he hops back down
   if (s.game !== null && !s.hop) {
     s.game += dt;
@@ -417,8 +464,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     s.yawTarget = Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x);
     if (s.game >= GAME_T) {
       s.game = null;
-      s.strolls = 1;
-      s.nextWander = 2;
+      s.returnGo = true; // hops down and carries the controller back
       if (s.stage) startHop(s, s.stage.x, s.stage.z, 0);
       setMode(s, "idle");
     }
@@ -450,6 +496,11 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
         s.goal.claimed = true;
         s.biteT = 0;
         setMode(s, "eat");
+      } else if (s.returnGo) {
+        s.stage = null;
+        const [rx, rz] = consoleSpot(s, obs);
+        s.target = { x: rx, z: rz };
+        setMode(s, "walk");
       } else {
         s.stage = null;
         setMode(s, "happy");
@@ -502,7 +553,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     case "idle":
     case "walk": {
       // the nearest snack that's landed
-      if (!s.eating && !s.trickGo && !s.gameGo && !(s.target && s.target.exit)) {
+      if (!s.eating && !s.trickGo && !s.gameGo && !s.fetchGo && !s.returnGo && !(s.target && s.target.exit)) {
         let best: Snack | null = null;
         let bd = 1e9;
         for (const k of s.snacks) {
@@ -532,7 +583,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
             // wedged: give up on this target (and any snack goal) and settle
             s.target = null;
             s.trickGo = false;
-            s.gameGo = false;
+            abortGame(s);
             if (s.goal) s.goal.claimed = false;
             s.goal = null;
             s.snacks = s.snacks.filter((k) => k.age < 12 || k.bites > 0);
@@ -555,6 +606,19 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           goal.claimed = true;
           s.biteT = 0;
           setMode(s, "eat");
+        } else if (s.fetchGo) {
+          // at the console: reach up and lift the controller off it
+          s.fetchGo = false;
+          s.target = null;
+          s.ctlState = "lifting";
+          s.ctlT = 0;
+          setMode(s, "idle");
+        } else if (s.returnGo) {
+          s.returnGo = false;
+          s.target = null;
+          s.ctlState = "placing";
+          s.ctlT = 0;
+          setMode(s, "idle");
         } else if (s.gameGo) {
           // at the foot of the chair: hop up onto it
           s.gameGo = false;
