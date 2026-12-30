@@ -676,11 +676,17 @@ export function buildRoom() {
   vet.scale.setScalar(1.05); // 5% bigger, scaled about its wall-flush start corner
   vet.position.set(0, 0, (sofaZ1 - sofaL) * (1 - 1.05));
   g.add(vet);
-  box(vet, [0.5, 0.62, sofaL], [0.27, 0.31, sofaC], sage, 0.2); // soft back cushion
-  box(vet, [0.85, 0.37, sofaL], [0.725, 0.185, sofaC], sage, 0.16); // deep, low base
-  box(vet, [0.78, 0.14, sofaL / 2 - 0.06], [0.74, 0.43, sofaC - sofaL / 4], sageDark, 0.07); // seat cushions
-  box(vet, [0.78, 0.14, sofaL / 2 - 0.06], [0.74, 0.43, sofaC + sofaL / 4], sageDark, 0.07);
-  box(vet, [0.95, 0.56, 0.4], [0.65, 0.28, sofaZ1 - 0.22], sage, 0.18); // chunky arm
+  // a Vetsak-style modular sofa: two pillowy seat modules in front of two tall back modules. Each is its own rounded block,
+  // set flush against its neighbours, so the soft edges themselves make the creases and the shadows between them
+  const armW = 0.3; // the chunky left arm takes the end of the run, so the sofa keeps its overall length
+  const lm = (sofaL - armW) / 2;
+  const z0 = sofaZ1 - sofaL; // the far (right-hand) end
+  for (const i of [0, 1]) {
+    const zc = z0 + lm / 2 + i * lm;
+    box(vet, [0.84, 0.4, lm], [0.73, 0.2, zc], sageDark, 0.12); // seat module
+    box(vet, [0.36, 0.7, lm], [0.2, 0.35, zc], sage, 0.12); // back module
+  }
+  box(vet, [1.13, 0.6, armW], [0.585, 0.3, sofaZ1 - armW / 2], sage, 0.12); // arm, same height as in the reference photo: above the seat, below the back
   for (const z of [sofaC - 0.9, sofaC, sofaC + 0.9]) obstacles.push({ x: 0.6, z, r: 0.75 });
   blob(g, 0.7, sofaC, 0.9, 1.5, 0.28);
 
@@ -714,7 +720,23 @@ export function buildRoom() {
   tvLight.position.set(tvx, 1.3, 0.75);
   g.add(tvLight);
   const controllerHits: THREE.Mesh[] = [];
-  const controllers: { grp: THREE.Group; parent: THREE.Object3D; pos: THREE.Vector3; rotY: number }[] = [];
+  // an open book for the reading easter egg: two page blocks in a shallow V over a cover, with faint lines of text
+  const openBook = new THREE.Group();
+  const openCover = clay("#b5533c", { rough: 0.6, bump: 0.1 });
+  const pageMat = clay("#f6edd6", { rough: 0.9, bump: 0 });
+  const inkMat = clay("#8a7f6a", { rough: 1, bump: 0 });
+  for (const side of [-1, 1]) {
+    const half = new THREE.Group();
+    half.rotation.z = side * 0.32; // outer edges lift towards the reader: the V opens at them
+    openBook.add(half);
+    box(half, [0.2, 0.012, 0.29], [side * 0.1, -0.012, 0], openCover, 0.004); // cover
+    box(half, [0.19, 0.03, 0.27], [side * 0.098, 0.006, 0], pageMat, 0.004); // pages
+    for (let i = 0; i < 6; i++) box(half, [0.14, 0.002, 0.006], [side * 0.1, 0.0225, -0.1 + i * 0.04], inkMat, 0.001);
+  }
+  openBook.visible = false;
+  g.add(openBook);
+  // things the sprite can pick up and carry off (controllers and books): `kind` decides what he does with them
+  const items: { grp: THREE.Group; parent: THREE.Object3D; pos: THREE.Vector3; rotY: number; scale: number; kind: "game" | "read"; cover?: string }[] = [];
   // the whole TV is a tap target too
   const tvHit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   tvHit.position.set(tvx, 1.3, 0.11);
@@ -956,6 +978,7 @@ export function buildRoom() {
       grp.add(light);
       lampLights.push({ light, mats: [], level: 0.5, emissive: 0, flame, phase: Math.random() * 100 });
     };
+    const bookGroups: { grp: THREE.Group; parent: THREE.Object3D; rotY: number; cover: string }[] = [];
     const book = (parent: THREE.Object3D, x: number, y: number, z: number, w: number, d: number, h: number, cover: string, rotY: number) => {
       const grp = new THREE.Group();
       grp.position.set(x, y, z);
@@ -965,6 +988,7 @@ export function buildRoom() {
       box(grp, [w + 0.004, 0.005, d + 0.004], [0, 0.0025, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002);
       box(grp, [w + 0.004, 0.005, d + 0.004], [0, h - 0.0025, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002);
       box(grp, [0.007, h, d + 0.004], [-w / 2 - 0.001, h / 2, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002); // spine
+      bookGroups.push({ grp, parent, rotY, cover });
       return h;
     };
     const controller = (parent: THREE.Object3D, x: number, y: number, z: number, rotY: number, body: string, accent: string) => {
@@ -985,10 +1009,11 @@ export function buildRoom() {
       const hitMesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial());
       hitMesh.position.set(0, 0.02, 0);
       hitMesh.visible = false;
-      hitMesh.userData.ctl = controllers.length; // which controller this target belongs to
+      hitMesh.userData.ctl = items.length; // which item this target belongs to
+      hitMesh.userData.tip = "play Grand Theft Haewon!";
       grp.add(hitMesh);
       controllerHits.push(hitMesh);
-      controllers.push({ grp, parent, pos: grp.position.clone(), rotY });
+      items.push({ grp, parent, pos: grp.position.clone(), rotY, scale: 1.25, kind: "game" });
     };
 
     // coffee table (children of `ct`, which is scaled about its centre; top surface at y = 0.3865)
@@ -1007,6 +1032,20 @@ export function buildRoom() {
     book(usm, cx0 + 0.92, uy, cz - 0.02, 0.22, 0.16, 0.034, "#2f5d50", 0.15);
     book(usm, cx0 + 0.92, uy + 0.034, cz - 0.02, 0.19, 0.14, 0.026, "#e9d9b8", -0.3);
     candle(usm, cx0 + 0.66, uy, cz + 0.02, 0.06, 0.028, "#d9b3a6", true);
+
+    // the books are an easter egg too: hover a stack for "read", click and he fetches the top book to read on the sofa
+    // (the books are created in order: three on the coffee table, then two on the console)
+    for (const [bi, at] of [[2, [ctx - 0.1, cty + 0.05, ctz + 0.2]], [4, [cx0 + 0.92, uy + 0.03, cz - 0.02]]] as const) {
+      const b = bookGroups[bi];
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial());
+      hit.position.set(at[0], at[1], at[2]);
+      hit.visible = false;
+      hit.userData.ctl = items.length;
+      hit.userData.tip = "read";
+      b.parent.add(hit);
+      controllerHits.push(hit);
+      items.push({ grp: b.grp, parent: b.parent, pos: b.grp.position.clone(), rotY: b.rotY, scale: 1, kind: "read", cover: b.cover });
+    }
   }
 
   const setWindow = (open: number) => {
@@ -1036,7 +1075,7 @@ export function buildRoom() {
     }
   };
 
-  return { group: g, obstacles, controllerHits, controllers, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
+  return { group: g, obstacles, controllerHits, items, openBook: { grp: openBook, cover: openCover }, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
 }
 
 // where the dog may walk

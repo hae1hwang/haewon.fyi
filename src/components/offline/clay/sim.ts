@@ -46,7 +46,8 @@ export type Sim = {
   ctl: number; // which controller he's dealing with (-1 none)
   ctlState: "home" | "lifting" | "carried" | "placing";
   ctlT: number;
-  ctlAt: { x: number; z: number }; // where that controller sits on the console
+  ctlAt: { x: number; z: number }; // where that item sits
+  gameKind: "game" | "read"; // playing the console on the chair, or reading a book on the sofa
   strolls: number; // little walks still to take after a snack before he settles down
 };
 
@@ -66,18 +67,27 @@ export function startTrick(s: Sim) {
 // the yellow chair: he walks to the floor in front of it, hops up and plays facing the TV
 export const CHAIR = { x: 2.0, z: 3.98, h: 0.34 };
 export const TV_AT = { x: 1.59, z: 0.1 };
+// the green sofa: he hops up onto its seat from the floor in front of it, and reads there facing the room
+export const READ_SEAT = { x: 0.78, z: 1.6, h: 0.43 }; // the right-hand seat: the open floor in front of the left one is boxed in by the coffee table
+export const READ_T = 18;
+const seatOf = (s: Sim) => (s.gameKind === "read" ? READ_SEAT : CHAIR);
+// the floor in front of where he sits, where he stops before hopping up (and hops back down to)
+const stageSpot = (s: Sim, obs: Obstacle[]) => (s.gameKind === "read" ? clampToFloor(1.5, 1.5, obs) : clampToFloor(CHAIR.x, 3.3, obs));
+const gameLen = (s: Sim) => (s.gameKind === "read" ? READ_T : GAME_T);
+const gameFacing = (s: Sim) => (s.gameKind === "read" ? -Math.PI / 4 : Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x));
 export const gameBusy = (s: Sim) => s.game !== null || s.gameSeat || s.gameGo || s.fetchGo || s.returnGo || s.ctlState !== "home";
 // where he stands to reach the console, in front of controller `at`
-const consoleSpot = (s: Sim, obs: Obstacle[]) => clampToFloor(s.ctlAt.x, 1.05, obs);
+const consoleSpot = (s: Sim, obs: Obstacle[]) => clampToFloor(s.ctlAt.x, s.ctlAt.z < 1.2 ? 1.05 : s.ctlAt.z, obs);
 const abortGame = (s: Sim) => {
   s.gameGo = s.fetchGo = s.returnGo = s.gameSeat = false;
   s.game = null;
   s.ctl = -1;
   s.ctlState = "home"; // a carried controller snaps back to its spot
 };
-export function startGame(s: Sim, obs: Obstacle[], idx: number, cx: number, cz: number) {
+export function startGame(s: Sim, obs: Obstacle[], idx: number, cx: number, cz: number, kind: "game" | "read" = "game") {
   if (s.trick !== null || s.trickGo || gameBusy(s) || s.hop) return false;
   s.ctl = idx;
+  s.gameKind = kind;
   s.ctlAt = { x: cx, z: cz };
   const [fx, fz] = consoleSpot(s, obs);
   s.fetchGo = true; // first he fetches a controller from the console
@@ -92,7 +102,7 @@ export function startGame(s: Sim, obs: Obstacle[], idx: number, cx: number, cz: 
 }
 
 // the sofa's seat cushions: snacks dropped here make him hop up
-export const SOFA = { minX: 0.45, maxX: 1.15, minZ: 1.1, maxZ: 3.75, h: 0.54 };
+export const SOFA = { minX: 0.45, maxX: 1.15, minZ: 1.1, maxZ: 3.4, h: 0.43 };
 export const onSofa = (x: number, z: number) => x > SOFA.minX && x < SOFA.maxX && z > SOFA.minZ && z < SOFA.maxZ;
 
 export const MOUTH = 0.32;
@@ -139,6 +149,7 @@ export function newSim(wander = true): Sim {
     ctlState: "home",
     ctlT: 0,
     ctlAt: { x: 1.4, z: 0.4 },
+    gameKind: "game",
     strolls: 0,
   };
 }
@@ -442,7 +453,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     if (s.ctlT >= 0.9) {
       if (s.ctlState === "lifting") {
         s.ctlState = "carried";
-        const [cx, cz] = clampToFloor(CHAIR.x, 3.3, obs);
+        const [cx, cz] = stageSpot(s, obs);
         s.gameGo = true; // now off to the chair with it
         s.target = { x: cx, z: cz };
         setMode(s, "walk");
@@ -461,8 +472,8 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
   if (s.game !== null && !s.hop) {
     s.game += dt;
     s.idleFor = 0;
-    s.yawTarget = Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x);
-    if (s.game >= GAME_T) {
+    s.yawTarget = gameFacing(s);
+    if (s.game >= gameLen(s)) {
       s.game = null;
       s.returnGo = true; // hops down and carries the controller back
       if (s.stage) startHop(s, s.stage.x, s.stage.z, 0);
@@ -487,7 +498,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
       if (s.gameSeat) {
         s.gameSeat = false;
         s.game = 0;
-        s.yawTarget = Math.atan2(-(TV_AT.z - s.z), TV_AT.x - s.x);
+        s.yawTarget = gameFacing(s);
         s.yaw = s.yawTarget;
         setMode(s, "idle");
       } else if (h.tl > 0 && s.goal && s.snacks.includes(s.goal)) {
@@ -625,7 +636,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           s.target = null;
           s.stage = { x: s.x, z: s.z };
           s.gameSeat = true;
-          startHop(s, CHAIR.x, CHAIR.z, CHAIR.h);
+          startHop(s, seatOf(s).x, seatOf(s).z, seatOf(s).h);
         } else if (s.trickGo) {
           // at the spot: face the room and drop the board
           s.trickGo = false;

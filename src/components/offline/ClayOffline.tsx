@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { track } from "@/lib/analytics";
 import { site } from "@/data/site";
+import { GOODREADS_URL, READING } from "@/data/reading";
 import { makeSnack, type Pose } from "./clay/bennett";
 import { makeSprite } from "./clay/sprite";
 import { BED_TOP, makeBed } from "./clay/bed";
@@ -20,7 +21,7 @@ import { BED, MOUTH, SOFA, gameBusy, startGame, startTrick, clampToFloor, dropSn
 // at an angle, lit like golden hour, with a day / night switch (night turns the lamps on and the city lights twinkle).
 // A little sprite lives in the room: you can pet it, feed it and play ball with it, and it falls asleep when left alone.
 
-type Mood = "none" | "love" | "sleep" | "eat";
+type Mood = "none" | "love" | "sleep" | "eat" | "read";
 type Ui = { hearts: number; mood: Mood; petted: number; fed: number; played: number };
 
 // the sprite (and the Pet / Feed / Play buttons)
@@ -35,12 +36,14 @@ export function ClayOffline() {
   const bubbleRef = useRef<HTMLDivElement>(null);
   const treatRef = useRef<HTMLDivElement>(null);
   const gameTipRef = useRef<HTMLDivElement>(null);
+  const gameTipText = useRef<HTMLSpanElement>(null);
+  const [readTitle, setReadTitle] = useState(READING[0].title);
   const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void; game: (i?: number) => void } | null>(null);
   const nightRef = useRef(false);
   const soundRef = useRef(false);
   const audio = useRef<Ambience | null>(null);
   const bgRef = useRef<HTMLDivElement>(null);
-  const tracked = useRef({ pet: false, feed: false, play: false, skate: false, game: false });
+  const tracked = useRef({ pet: false, feed: false, play: false, skate: false, game: false, read: false });
 
   const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0 });
   const [failed, setFailed] = useState(false);
@@ -223,7 +226,9 @@ export function ClayOffline() {
       canvas.style.width = `${vw}px`;
       canvas.style.height = `${vh}px`;
       const availH = Math.max(120, vh - reserve);
-      const u = Math.max(((maxX - minX) * 1.08) / vw, ((maxY - minY) * 1.06) / availH); // camera units per pixel
+      // camera units per pixel. On a phone we zoom in so everything is bigger: the room's outer walls crop a little at the sides
+      const zoomIn = vw < 640 ? 1.28 : 1;
+      const u = Math.max(((maxX - minX) * 1.08) / (vw * zoomIn), ((maxY - minY) * 1.06) / availH);
       const cx = (minX + maxX) / 2;
       const cy = (minY + maxY) / 2;
       camera.left = cx - (u * vw) / 2;
@@ -324,7 +329,7 @@ export function ClayOffline() {
     const tvCtx = room.tv.canvas.getContext("2d")!;
     // the controller he fetches for the easter egg: lifted off the console, carried in front of him, put back after
     let ctlAway = false;
-    let ctlActive: (typeof room.controllers)[number] | null = null;
+    let ctlActive: (typeof room.items)[number] | null = null;
     const ctlHomeP = new THREE.Vector3();
     const ctlHomeQ = new THREE.Quaternion();
     const ctlHoldP = new THREE.Vector3();
@@ -385,12 +390,14 @@ export function ClayOffline() {
     };
     const ctlWorld = new THREE.Vector3();
     const doGame = (idx = 0) => {
-      const c = room.controllers[idx];
+      const c = room.items[idx];
       c.grp.getWorldPosition(ctlWorld);
-      if (!startGame(sim, obstacles, idx, ctlWorld.x, ctlWorld.z)) return;
-      if (!tracked.current.game) {
-        tracked.current.game = true;
-        track("offline-game");
+      if (!startGame(sim, obstacles, idx, ctlWorld.x, ctlWorld.z, c.kind)) return;
+      if (c.kind === "read") setReadTitle(READING[Math.floor(Math.random() * READING.length)].title);
+      const key = c.kind === "read" ? "read" : "game";
+      if (!tracked.current[key]) {
+        tracked.current[key] = true;
+        track(key === "read" ? "offline-read" : "offline-game");
       }
     };
     api.current = {
@@ -446,6 +453,7 @@ export function ClayOffline() {
       const tip = gameTipRef.current;
       if (tip) {
         if (ctl && !ctl.object.userData.noTip) {
+          if (gameTipText.current) gameTipText.current.textContent = (ctl.object.userData.tip as string) ?? "";
           ctl.object.getWorldPosition(tipPos).project(camera);
           const r = canvas.getBoundingClientRect();
           tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)`;
@@ -679,7 +687,7 @@ export function ClayOffline() {
       pose.walk = lerp(pose.walk, walking ? 1 : 0, dt * 8);
       if (walking) pose.phase += dt * 11;
       pose.crouch = lerp(pose.crouch, sim.mode === "sleep" ? 1 : sim.game !== null ? 0.4 : 0, dt * 3);
-      pose.headDown = lerp(pose.headDown, sim.mode === "eat" ? 0.92 + 0.08 * Math.sin(t * 14) : 0, dt * 9);
+      pose.headDown = lerp(pose.headDown, sim.mode === "eat" ? 0.92 + 0.08 * Math.sin(t * 14) : sim.game !== null && sim.gameKind === "read" ? 0.3 : 0, dt * 9);
       const tt = sim.trick;
       pose.happy = lerp(pose.happy, sim.mode === "happy" || (tt !== null && tt > 2.05 && tt < 2.8) ? 1 : 0, dt * 10);
       blinkIn -= dt;
@@ -697,7 +705,7 @@ export function ClayOffline() {
       // the TV: switches on while he plays, shows the title and a short clip, then switches off again
       {
         const tv = room.tv;
-        if (sim.game !== null) {
+        if (sim.game !== null && sim.gameKind === "game") {
           const on = drawTv(tvCtx, sim.game);
           tv.screen.visible = on;
           if (on) tv.tex.needsUpdate = true;
@@ -710,7 +718,8 @@ export function ClayOffline() {
 
       {
         const st = sim.ctlState;
-        const cc = sim.ctl >= 0 ? room.controllers[sim.ctl] : null;
+        const cc = sim.ctl >= 0 ? room.items[sim.ctl] : null;
+        let reading = false;
         if (cc && st !== "home") {
           if (!ctlAway) {
             cc.grp.getWorldPosition(ctlHomeP);
@@ -724,12 +733,23 @@ export function ClayOffline() {
           const fx = Math.cos(sim.yaw);
           const fz = -Math.sin(sim.yaw);
           const bob = sim.mode === "walk" ? Math.sin(pose.phase) * 0.012 : playing ? Math.sin(t * 19) * 0.006 : 0;
-          ctlHoldP.set(sim.x + fx * 0.3, sim.lift + 0.27 + bob, sim.z + fz * 0.3);
-          ctlEuler.set(playing ? Math.sin(t * 13) * 0.05 : 0, sim.yaw, playing ? 0.45 : 0.15, "YXZ");
+          const reach = cc.kind === "read" ? (playing ? 0.46 : 0.4) : 0.3; // a book is bigger: held further out so it clears his belly
+          ctlHoldP.set(sim.x + fx * reach, sim.lift + (cc.kind === "read" ? (playing ? 0.12 : 0.24) : 0.27) + bob, sim.z + fz * reach);
+          if (cc.kind === "read") ctlEuler.set(playing ? -0.35 : -0.6, sim.yaw + Math.PI / 2, 0, "YXZ"); // the cover faces him
+          else ctlEuler.set(playing ? Math.sin(t * 13) * 0.05 : 0, sim.yaw, playing ? 0.45 : 0.15, "YXZ");
           ctlHoldQ.setFromEuler(ctlEuler);
           if (st === "carried") {
             cc.grp.position.copy(ctlHoldP);
             cc.grp.quaternion.copy(ctlHoldQ);
+            if (playing && cc.kind === "read") {
+              // settled on the sofa he opens it: an open book, half as big again
+              reading = true;
+              const ob = room.openBook;
+              if (cc.cover && ob.cover.color.getStyle() !== cc.cover) ob.cover.color.set(cc.cover);
+              ob.grp.position.copy(ctlHoldP);
+              ob.grp.quaternion.copy(ctlHoldQ);
+              ob.grp.scale.setScalar(1.5);
+            }
           } else {
             const u = clamp01(sim.ctlT / 0.9);
             const e = u * u * (3 - 2 * u);
@@ -745,10 +765,13 @@ export function ClayOffline() {
           ctlActive.parent.add(ctlActive.grp);
           ctlActive.grp.position.copy(ctlActive.pos);
           ctlActive.grp.rotation.set(0, ctlActive.rotY, 0);
-          ctlActive.grp.scale.setScalar(1.25);
+          ctlActive.grp.scale.setScalar(ctlActive.scale);
+          ctlActive.grp.visible = true;
           ctlAway = false;
           ctlActive = null;
         }
+        room.openBook.grp.visible = reading;
+        if (ctlActive) ctlActive.grp.visible = !reading;
       }
 
       // kickflip: the board pops up under him, he crouches, ollies, the board flips once, he lands on it
@@ -825,9 +848,9 @@ export function ClayOffline() {
         const ty = Math.min(vw < 640 ? cyp + 14 : cyp - ph / 2, vh - dockRef.current.offsetHeight - 6);
         dockRef.current.style.transform = `translate(${lx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
       }
-      place(bubbleRef.current, sim.x, 0.95 - 0.2 * pose.crouch, sim.z, "translate(-50%, -100%)");
+      place(bubbleRef.current, sim.x, 0.95 - 0.2 * pose.crouch + sim.lift, sim.z, "translate(-50%, -100%)");
       sim.atExit = null;
-      const mood: Mood = sim.mode === "sleep" ? "sleep" : t < lovedUntil ? "love" : sim.mode === "eat" ? "eat" : "none";
+      const mood: Mood = sim.game !== null && sim.gameKind === "read" ? "read" : sim.mode === "sleep" ? "sleep" : t < lovedUntil ? "love" : sim.mode === "eat" ? "eat" : "none";
       const next: Ui = { hearts: hearts(sim), mood, petted: sim.petted, fed: sim.fed, played };
       const key = `${next.hearts}|${next.mood}|${next.petted}|${next.fed}|${next.played}`;
       if (key !== uiKey) {
@@ -876,6 +899,7 @@ export function ClayOffline() {
         dbg,
         tv: (t: number) => drawTv(tvCtx, t),
         tvCanvas: room.tv.canvas,
+        clamp: (x: number, z: number) => clampToFloor(x, z, obstacles),
         focus: (x: number, y: number, z: number, zoom = 3) => {
           camera.position.copy(target).add(new THREE.Vector3(1, 0.88, 1).normalize().multiplyScalar(40)).add(new THREE.Vector3(x, y, z).sub(target));
           camera.lookAt(new THREE.Vector3(x, y, z));
@@ -911,7 +935,7 @@ export function ClayOffline() {
   }, []);
 
   const bubble =
-    ui.mood === "love" ? <Heart big /> : ui.mood === "sleep" ? <Skate /> : ui.mood === "eat" ? <Yum /> : null;
+    ui.mood === "read" ? <span /> : ui.mood === "love" ? <Heart big /> : ui.mood === "sleep" ? <Skate /> : ui.mood === "eat" ? <Yum /> : null;
 
   return (
     <main
@@ -1002,7 +1026,7 @@ export function ClayOffline() {
         className="clay-glass clay-glass-sm pointer-events-none fixed left-0 top-0 z-30 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-opacity duration-150"
         style={{ color: night ? "#f7edff" : "#46315f" }}
       >
-        <span className="relative z-10">play Grand Theft Haewon!</span>
+        <span ref={gameTipText} className="relative z-10">play Grand Theft Haewon!</span>
       </div>
       <div ref={treatRef} aria-hidden className="pointer-events-none fixed left-0 top-0 z-30 text-[22px] leading-none opacity-0 transition-opacity duration-150 will-change-transform" style={{ filter: "drop-shadow(0 2px 3px rgba(95,60,150,.35))" }} />
 
@@ -1028,6 +1052,15 @@ export function ClayOffline() {
                   >
                     <Skate />
                   </button>
+                </div>
+              ) : ui.mood === "read" ? (
+                <div key="read" className="clay-pop clay-glass clay-glass-sm pointer-events-auto whitespace-nowrap rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-none" style={{ color: night ? "#f7edff" : "#46315f" }}>
+                  <a href={GOODREADS_URL} target="_blank" rel="noopener noreferrer" onClick={() => track("offline-goodreads")} className="relative z-10 underline decoration-current/40 underline-offset-2 hover:decoration-current">
+                    currently reading
+                  </a>
+                  <span className="relative z-10">
+                    : <i>{readTitle}</i>
+                  </span>
                 </div>
               ) : (
                 <div key={ui.mood} className="clay-pop clay-glass clay-glass-sm flex h-12 w-12 items-center justify-center rounded-full">
