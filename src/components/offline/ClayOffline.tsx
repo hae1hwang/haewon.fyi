@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { track } from "@/lib/analytics";
+import { site } from "@/data/site";
 import { makeSnack, type Pose } from "./clay/bennett";
 import { makeSprite } from "./clay/sprite";
 import { BED_TOP, makeBed } from "./clay/bed";
@@ -938,7 +939,16 @@ export function ClayOffline() {
             I&apos;m out making some updates to haewon.fyi. Meanwhile, get comfy. I&apos;ll be home soon!
           </p>
           <p className="relative z-10 mt-2 text-[10.5px] opacity-70" style={{ color: night ? "#f0e2ff" : "#46315f" }}>
-            Haewon Hwang · Made in NYC ♡
+            <a
+              href={site.socials.find((l) => l.label === "LinkedIn")?.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track("offline-linkedin")}
+              className="underline decoration-current/40 underline-offset-2 transition-opacity hover:opacity-100 hover:decoration-current"
+            >
+              Haewon Hwang
+            </a>{" "}
+            · Made in NYC ♡
           </p>
         </div>
       </div>
