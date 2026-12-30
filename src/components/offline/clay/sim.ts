@@ -35,7 +35,22 @@ export type Sim = {
   lift: number; // how high off the floor he is (on the sofa)
   hop: { t: number; fx: number; fz: number; fl: number; tx: number; tz: number; tl: number } | null;
   stage: { x: number; z: number } | null; // the floor spot he hopped up from
+  trick: number | null; // seconds into a skateboard kickflip, or null
+  trickGo: boolean; // walking out to the open floor to do it
 };
+
+// the open stretch of floor where he does his kickflip
+export const TRICK_SPOT = { x: 3.7, z: 3.9 };
+
+export const TRICK_T = 3.1;
+export function startTrick(s: Sim) {
+  if (s.trick !== null || s.trickGo || s.mode !== "sleep") return false;
+  s.trickGo = true; // wakes up and walks out to the spot first
+  s.target = { x: TRICK_SPOT.x, z: TRICK_SPOT.z };
+  s.idleFor = 0;
+  setMode(s, "walk");
+  return true;
+}
 
 // the sofa's seat cushions: snacks dropped here make him hop up
 export const SOFA = { minX: 0.45, maxX: 1.15, minZ: 1.1, maxZ: 3.75, h: 0.54 };
@@ -49,11 +64,12 @@ const atBed = (s: Sim) => Math.hypot(s.x - BED.x, s.z - BED.z) < 0.12; // how fa
 
 export function newSim(wander = true): Sim {
   return {
-    x: 2.6,
-    z: 3.6,
-    yaw: Math.PI * 0.75,
-    yawTarget: Math.PI * 0.75,
-    mode: "idle",
+    // he's already curled up in his bed when you arrive
+    x: BED.x,
+    z: BED.z,
+    yaw: -Math.PI / 4,
+    yawTarget: -Math.PI / 4,
+    mode: "sleep",
     modeT: 0,
     idleFor: 0,
     hunger: 64,
@@ -73,6 +89,8 @@ export function newSim(wander = true): Sim {
     lift: 0,
     hop: null,
     stage: null,
+    trick: null,
+    trickGo: false,
   };
 }
 
@@ -276,6 +294,7 @@ export function petBennett(s: Sim) {
   s.petted++;
   s.idleFor = 0;
   s.target = null;
+  s.trickGo = false;
   s.eating = null;
   setMode(s, "happy");
   s.events.push("heart");
@@ -349,6 +368,20 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
   dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   s.yaw += dy * Math.min(1, dt * (s.mode === "walk" ? 9 : 6));
 
+  // doing a kickflip: the renderer plays it; when it's over he goes straight back to sleep
+  if (s.trick !== null) {
+    s.trick += dt;
+    s.idleFor = 0;
+    s.yawTarget = -Math.PI / 4; // always faces the camera while he skates
+    if (s.trick >= TRICK_T) {
+      s.trick = null;
+      s.idleFor = 99;
+      s.nextWander = 40;
+      setMode(s, "idle");
+    }
+    return;
+  }
+
   // mid-hop: a springy arc between the floor and the sofa
   if (s.hop) {
     const h = s.hop;
@@ -421,7 +454,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
     case "idle":
     case "walk": {
       // the nearest snack that's landed
-      if (!s.eating && !(s.target && s.target.exit)) {
+      if (!s.eating && !s.trickGo && !(s.target && s.target.exit)) {
         let best: Snack | null = null;
         let bd = 1e9;
         for (const k of s.snacks) {
@@ -450,6 +483,7 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           if (!steer(s, dt, s.target.x, s.target.z, obs, 0.95)) {
             // wedged: give up on this target (and any snack goal) and settle
             s.target = null;
+            s.trickGo = false;
             if (s.goal) s.goal.claimed = false;
             s.goal = null;
             s.snacks = s.snacks.filter((k) => k.age < 12 || k.bites > 0);
@@ -472,6 +506,14 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           goal.claimed = true;
           s.biteT = 0;
           setMode(s, "eat");
+        } else if (s.trickGo) {
+          // at the spot: face the room and drop the board
+          s.trickGo = false;
+          s.target = null;
+          s.yawTarget = -Math.PI / 4;
+          s.yaw = s.yawTarget;
+          s.trick = 0;
+          setMode(s, "idle");
         } else {
           s.target = null;
           setMode(s, "idle");

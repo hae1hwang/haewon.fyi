@@ -8,16 +8,17 @@ import { makeSnack, type Pose } from "./clay/bennett";
 import { makeSprite } from "./clay/sprite";
 import { BED_TOP, makeBed } from "./clay/bed";
 import { isNightInNYC } from "./clay/nyc";
+import { makeSkateboard } from "./clay/skate";
 import { blob, disposeKit, ball, clay } from "./clay/kit";
 import { createAmbience, type Ambience } from "./clay/ambience";
 import { ROOM, buildRoom } from "./clay/room";
-import { BED, MOUTH, SOFA, clampToFloor, dropSnack, hearts, isHungry, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
+import { BED, MOUTH, SOFA, startTrick, clampToFloor, dropSnack, hearts, newSim, petBennett, setMode, step, type Sim } from "./clay/sim";
 
 // The second direction for the closed page: a soft clay diorama of the living room, seen from above
 // at an angle, lit like golden hour, with a day / night switch (night turns the lamps on and the city lights twinkle).
 // A little sprite lives in the room: you can pet it, feed it and play ball with it, and it falls asleep when left alone.
 
-type Mood = "none" | "hungry" | "love" | "sleep" | "eat";
+type Mood = "none" | "love" | "sleep" | "eat";
 type Ui = { hearts: number; mood: Mood; petted: number; fed: number; played: number };
 
 // the sprite (and the Pet / Feed / Play buttons)
@@ -31,12 +32,12 @@ export function ClayOffline() {
   const dockRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const treatRef = useRef<HTMLDivElement>(null);
-  const api = useRef<{ feed: () => void; pet: () => void; play: () => void } | null>(null);
+  const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void } | null>(null);
   const nightRef = useRef(false);
   const soundRef = useRef(false);
   const audio = useRef<Ambience | null>(null);
   const bgRef = useRef<HTMLDivElement>(null);
-  const tracked = useRef({ pet: false, feed: false, play: false });
+  const tracked = useRef({ pet: false, feed: false, play: false, skate: false });
 
   const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0 });
   const [failed, setFailed] = useState(false);
@@ -170,6 +171,16 @@ export function ClayOffline() {
     bed.position.set(BED.x, 0.03, BED.z);
     scene.add(bed);
 
+    // the skateboard for his kickflip
+    const board = makeSkateboard();
+    board.visible = false;
+    scene.add(board);
+    const qYaw = new THREE.Quaternion();
+    const qRoll = new THREE.Quaternion();
+    const AX = new THREE.Vector3(1, 0, 0);
+    const AY = new THREE.Vector3(0, 1, 0);
+    const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
     // the sprite
     const dog = makeSprite();
     dog.root.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).castShadow = true) : null));
@@ -224,7 +235,7 @@ export function ClayOffline() {
     // simulation + visuals
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sim: Sim = newSim(!reduce);
-    const pose: Pose = { walk: 0, phase: 0, crouch: 0, headDown: 0, happy: 0, blink: 0, wag: 2, t: 0 };
+    const pose: Pose = { walk: 0, phase: 0, crouch: 1, headDown: 0, happy: 0, blink: 0, wag: 2, t: 0 };
     const snackMeshes = new Map<number, THREE.Group>();
     const crumbs: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
     // little hearts that float up when it's petted
@@ -266,6 +277,36 @@ export function ClayOffline() {
         hearts3d.push({ s: sp, vx: (Math.random() - 0.5) * 0.25, vz: (Math.random() - 0.5) * 0.25, life: -i * 0.14, max: 1.5 + Math.random() * 0.4, size: 0.15 + Math.random() * 0.08 });
       }
     };
+    // sleepy Zs that drift up from him while he naps
+    const zTex = (["Z", "z"] as const).map((ch) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const g = c.getContext("2d")!;
+      g.font = "900 104px 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.lineJoin = "round";
+      g.lineWidth = 14;
+      g.strokeStyle = "rgba(120,96,190,0.95)";
+      g.strokeText(ch, 64, 70);
+      g.fillStyle = "#fbf7ff";
+      g.fillText(ch, 64, 70);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    });
+    const zs3d: { s: THREE.Sprite; life: number; max: number; size: number; vx: number }[] = [];
+    let nextZ = 0.4;
+    let zCount = 0;
+    const spawnZ = () => {
+      const mat = new THREE.SpriteMaterial({ map: zTex[zCount % 3 === 2 ? 1 : 0], transparent: true, depthTest: false, opacity: 0 });
+      const sp = new THREE.Sprite(mat);
+      sp.renderOrder = 10;
+      sp.position.set(sim.x + 0.26, 0.52 + (bedLift > 0.5 ? 0.06 : 0), sim.z - 0.16); // up and to the screen-right of his head, clear of the dream bubble
+      scene.add(sp);
+      zs3d.push({ s: sp, life: 0, max: 2.8, size: 0.13 + (zCount % 3) * 0.04, vx: 0.05 + Math.random() * 0.03 });
+      zCount++;
+    };
     const crumbMat = clay("#e0a860", { bump: 0 });
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
@@ -273,7 +314,8 @@ export function ClayOffline() {
     const hit = new THREE.Vector3();
     const pointer = { x: 4, z: 3.5, has: false };
     let lovedUntil = 0;
-    let bedLift = 0;
+    let bedLift = 1;
+    let trickHeart = false;
     let blinkIn = 2;
     let lastPet = -9;
     let last = performance.now();
@@ -281,6 +323,7 @@ export function ClayOffline() {
     let disposed = false;
 
     const doPet = () => {
+      if (sim.trick !== null) return;
       petBennett(sim);
       if (!tracked.current.pet) {
         tracked.current.pet = true;
@@ -318,7 +361,15 @@ export function ClayOffline() {
         track("offline-play");
       }
     };
+    const doSkate = () => {
+      if (!startTrick(sim)) return;
+      if (!tracked.current.skate) {
+        tracked.current.skate = true;
+        track("offline-skate");
+      }
+    };
     api.current = {
+      skate: doSkate,
       feed: () => doFeed(),
       pet: doPet,
       play: doPlay,
@@ -378,7 +429,7 @@ export function ClayOffline() {
         pointer.has = true;
       }
       // hovering over it (or stroking it with a finger) pets it
-      if (dogOver && performance.now() / 1000 - lastPet > 1.3) {
+      if (dogOver && sim.mode !== "sleep" && performance.now() / 1000 - lastPet > 1.3) {
         lastPet = performance.now() / 1000;
         doPet();
       }
@@ -536,6 +587,28 @@ export function ClayOffline() {
         }
       }
 
+      if (sim.mode === "sleep") {
+        nextZ -= dt;
+        if (nextZ <= 0) {
+          spawnZ();
+          nextZ = 0.95;
+        }
+      }
+      for (let i = zs3d.length - 1; i >= 0; i--) {
+        const z = zs3d[i];
+        z.life += dt;
+        const k = z.life / z.max;
+        z.s.position.y += (0.16 + 0.06 * k) * dt;
+        z.s.position.x += z.vx * dt + Math.sin(z.life * 2.2) * 0.0025;
+        z.s.position.z -= z.vx * dt * 0.9; // drifts off to the screen-right as it rises
+        z.s.scale.setScalar(z.size * (0.5 + 0.9 * Math.min(1, k * 1.4)));
+        (z.s.material as THREE.SpriteMaterial).opacity = Math.min(1, k * 6) * (1 - Math.max(0, (k - 0.55) / 0.45));
+        if (z.life >= z.max) {
+          scene.remove(z.s);
+          (z.s.material as THREE.SpriteMaterial).dispose();
+          zs3d.splice(i, 1);
+        }
+      }
       for (let i = hearts3d.length - 1; i >= 0; i--) {
         const h = hearts3d[i];
         h.life += dt;
@@ -561,7 +634,8 @@ export function ClayOffline() {
       if (walking) pose.phase += dt * 11;
       pose.crouch = lerp(pose.crouch, sim.mode === "sleep" ? 1 : 0, dt * 3);
       pose.headDown = lerp(pose.headDown, sim.mode === "eat" ? 0.92 + 0.08 * Math.sin(t * 14) : 0, dt * 9);
-      pose.happy = lerp(pose.happy, sim.mode === "happy" ? 1 : 0, dt * 10);
+      const tt = sim.trick;
+      pose.happy = lerp(pose.happy, sim.mode === "happy" || (tt !== null && tt > 2.05 && tt < 2.8) ? 1 : 0, dt * 10);
       blinkIn -= dt;
       pose.blink = blinkIn < 0 ? 1 : 0;
       if (blinkIn < -0.14) blinkIn = 2.5 + Math.random() * 3;
@@ -573,6 +647,43 @@ export function ClayOffline() {
       dog.root.rotation.y = sim.yaw;
       dogShadow.position.set(sim.x, 0.02 + sim.lift * (sim.hop ? 0 : 1), sim.z);
       dogShadow.scale.setScalar(1 + 0.25 * pose.crouch);
+
+      // kickflip: the board pops up under him, he crouches, ollies, the board flips once, he lands on it
+      if (tt !== null) {
+        const base = 0.03 + (BED_TOP - 0.01) * bedLift;
+        const pop = tt < 0.35 ? 1 + 2.7 * Math.pow(tt / 0.35 - 1, 3) + 1.7 * Math.pow(tt / 0.35 - 1, 2) : 1;
+        const out = clamp01((tt - 2.75) / 0.3);
+        board.visible = true;
+        board.scale.setScalar(Math.max(0.001, pop * (1 - out)));
+        let sprY = 0.075;
+        let boardY = 0;
+        let flip = 0;
+        let sy = 1;
+        if (tt >= 0.35 && tt < 0.75) sy = 1 - 0.2 * Math.sin(((tt - 0.35) / 0.4) * Math.PI * 0.5);
+        if (tt >= 0.75 && tt < 1.75) {
+          const u = (tt - 0.75) / 1.0;
+          sprY += 0.5 * Math.sin(Math.PI * u);
+          boardY = 0.34 * Math.sin(Math.PI * clamp01((u - 0.06) / 0.94));
+          const f = clamp01((u - 0.12) / 0.66);
+          flip = (f * f * (3 - 2 * f)) * Math.PI * 2;
+          sy = u < 0.45 ? 1.14 : 1;
+        } else if (tt >= 1.75 && tt < 2.05) sy = 1 - 0.18 * Math.sin(((tt - 1.75) / 0.3) * Math.PI);
+        qYaw.setFromAxisAngle(AY, sim.yaw + Math.PI / 2); // the board runs across his feet
+        qRoll.setFromAxisAngle(AX, flip);
+        board.quaternion.copy(qYaw).multiply(qRoll);
+        board.position.set(sim.x, base + boardY, sim.z);
+        dog.root.position.y = base + sprY;
+        dog.root.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
+        dogShadow.scale.setScalar(1 - 0.35 * Math.sin(Math.PI * clamp01((tt - 0.75) / 1.0)));
+        if (tt >= 2.05 && !trickHeart) {
+          trickHeart = true;
+          sim.events.push("heart");
+        }
+      } else {
+        trickHeart = false;
+        if (board.visible) board.visible = false;
+        dog.root.scale.set(1, 1, 1);
+      }
 
       // snacks
       const alive = new Set<number>();
@@ -612,7 +723,7 @@ export function ClayOffline() {
       }
       place(bubbleRef.current, sim.x, 0.95 - 0.2 * pose.crouch, sim.z, "translate(-50%, -100%)");
       sim.atExit = null;
-      const mood: Mood = sim.mode === "sleep" ? "sleep" : t < lovedUntil ? "love" : sim.mode === "eat" ? "eat" : isHungry(sim) ? "hungry" : "none";
+      const mood: Mood = sim.mode === "sleep" ? "sleep" : t < lovedUntil ? "love" : sim.mode === "eat" ? "eat" : "none";
       const next: Ui = { hearts: hearts(sim), mood, petted: sim.petted, fed: sim.fed, played };
       const key = `${next.hearts}|${next.mood}|${next.petted}|${next.fed}|${next.played}`;
       if (key !== uiKey) {
@@ -690,7 +801,7 @@ export function ClayOffline() {
   }, []);
 
   const bubble =
-    ui.mood === "hungry" ? <Cookie /> : ui.mood === "love" ? <Heart big /> : ui.mood === "sleep" ? <Zs /> : ui.mood === "eat" ? <Yum /> : null;
+    ui.mood === "love" ? <Heart big /> : ui.mood === "sleep" ? <Skate /> : ui.mood === "eat" ? <Yum /> : null;
 
   return (
     <main
@@ -760,9 +871,29 @@ export function ClayOffline() {
         {SHOW_DOG && bubble && (
           <div className="origin-bottom scale-[0.7] sm:scale-100">
             <div className="relative">
-              <div key={ui.mood} className="clay-pop clay-glass clay-glass-sm flex h-12 w-12 items-center justify-center rounded-full">
-                {bubble}
-              </div>
+              {ui.mood === "sleep" ? (
+                // he dreams of skateboarding: tap the dream and he wakes up to land a kickflip
+                <div key="skate" className="group relative">
+                  <span
+                    className="clay-glass clay-glass-sm pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100"
+                    style={{ color: night ? "#f7edff" : "#46315f" }}
+                  >
+                    do a kickflip!
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Dream of skateboarding: wake him for a kickflip"
+                    onClick={() => api.current?.skate()}
+                    className="clay-pop clay-glass clay-glass-sm pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full transition-transform hover:scale-110 active:scale-95"
+                  >
+                    <Skate />
+                  </button>
+                </div>
+              ) : (
+                <div key={ui.mood} className="clay-pop clay-glass clay-glass-sm flex h-12 w-12 items-center justify-center rounded-full">
+                  {bubble}
+                </div>
+              )}
               <span className="clay-glass clay-glass-sm absolute left-1/2 top-full mt-1 block h-2.5 w-2.5 -translate-x-[2px] rounded-full" />
               <span className="clay-glass clay-glass-sm absolute left-1/2 top-full mt-[17px] block h-1.5 w-1.5 -translate-x-[6px] rounded-full" />
             </div>
@@ -857,23 +988,14 @@ function Heart({ empty = false, big = false }: { empty?: boolean; big?: boolean 
   );
 }
 
-function Cookie() {
+function Skate() {
   return (
-    <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden style={{ animation: "clay-float 1.6s ease-in-out infinite" }}>
-      <circle cx="12" cy="12" r="9" fill="#e0a860" stroke="#b9803c" strokeWidth="1.6" />
-      <circle cx="9" cy="9" r="1.4" fill="#5b3a26" />
-      <circle cx="14.5" cy="10.5" r="1.4" fill="#5b3a26" />
-      <circle cx="11" cy="14.5" r="1.4" fill="#5b3a26" />
-      <circle cx="15.5" cy="15" r="1.1" fill="#5b3a26" />
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
+      <path d="M2.5 9.5c1.2 0.6 1.6 2.4 3 3.4h15c1.4-1 1.8-2.8 3-3.4" fill="none" stroke="#2f8f89" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M2.5 9.5c1.2 0.6 1.6 2.4 3 3.4h15c1.4-1 1.8-2.8 3-3.4" fill="none" stroke="#5cc7bf" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="8" cy="17.4" r="2.5" fill="#f08aa6" stroke="#c4577a" strokeWidth="1" />
+      <circle cx="18" cy="17.4" r="2.5" fill="#f08aa6" stroke="#c4577a" strokeWidth="1" />
     </svg>
-  );
-}
-
-function Zs() {
-  return (
-    <span className="text-lg font-bold tracking-tight" style={{ animation: "clay-float 2.4s ease-in-out infinite" }}>
-      z<span className="text-sm">z</span>
-    </span>
   );
 }
 

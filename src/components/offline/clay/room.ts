@@ -743,6 +743,7 @@ export function buildRoom() {
   archFace.rotation.y = Math.PI / 2;
   ct.add(archFace);
   ball(ct, 0.15, [ctx, 0.15, ctz + 0.38], oak); // sphere leg
+  ball(ct, 0.15, [ctx + 0.03, 0.15, ctz - 0.5], oak); // matching sphere leg on the right end, out where it shows
   blob(g, ctx, ctz, 0.6, 0.95, 0.3);
   for (const dz of [-0.4, 0, 0.4]) obstacles.push({ x: ctx, z: ctz + dz, r: 0.5 });
 

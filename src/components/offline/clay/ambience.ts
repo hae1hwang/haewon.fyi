@@ -1,5 +1,5 @@
 // Faint, synthesised city ambience for the open window: a steady traffic wash with passing cars, now and then a horn or a
-// far-off siren, and a bird by day or crickets by night. Everything is generated with Web Audio (nothing is downloaded),
+// far-off siren, and a bird by day. Everything is generated with Web Audio (nothing is downloaded),
 // and nothing plays until the visitor turns the sound on.
 
 export type Ambience = {
@@ -12,7 +12,6 @@ export function createAmbience(): Ambience {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let birdGain: GainNode | null = null;
-  let cricketGain: GainNode | null = null;
   let cityBus: GainNode | null = null;
   let noiseBuf: AudioBuffer | null = null;
   let on = false;
@@ -105,9 +104,6 @@ export function createAmbience(): Ambience {
     birdGain = c.createGain();
     birdGain.gain.value = 1;
     birdGain.connect(master);
-    cricketGain = c.createGain();
-    cricketGain.gain.value = 0;
-    cricketGain.connect(master);
   };
 
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -135,31 +131,47 @@ export function createAmbience(): Ambience {
     s.stop(t + dur + 0.1);
   };
 
+  // car horns of all kinds: taxi taps, impatient triples, a long blare, a low truck horn, near or far
   const honk = () => {
     if (!ctx || !cityBus) return;
-    const t = ctx.currentTime + 0.05;
+    const t0 = ctx.currentTime + 0.05;
+    const near = Math.random() < 0.35;
+    const level = near ? rnd(0.035, 0.05) : rnd(0.016, 0.03);
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.value = 1100;
+    lp.frequency.value = near ? 1700 : 1000;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = rnd(-0.8, 0.8);
     const g = ctx.createGain();
     g.gain.value = 0;
-    lp.connect(g).connect(cityBus);
-    const n = Math.random() < 0.4 ? 2 : 1;
-    for (let k = 0; k < n; k++) {
-      const st = t + k * 0.42;
-      for (const fq of [392, 494]) {
+    lp.connect(g).connect(pan).connect(cityBus);
+    const kinds: { notes: number[]; beats: [number, number][] }[] = [
+      { notes: [392, 494], beats: [[0, 0.22]] }, // one polite toot
+      { notes: [392, 494], beats: [[0, 0.16], [0.26, 0.16]] }, // double tap
+      { notes: [415, 523], beats: [[0, 0.14], [0.22, 0.14], [0.44, 0.14]] }, // impatient triple
+      { notes: [370, 466], beats: [[0, 1.1]] }, // long angry blare
+      { notes: [208, 262], beats: [[0, 0.7]] }, // truck
+      { notes: [440, 554], beats: [[0, 0.12], [0.2, 0.5]] }, // short then long
+    ];
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    const detune = rnd(0.96, 1.04);
+    for (const [off, len] of kind.beats) {
+      const st = t0 + off;
+      for (const fq of kind.notes) {
         const o = ctx.createOscillator();
         o.type = "sawtooth";
-        o.frequency.value = fq * rnd(0.97, 1.03);
+        o.frequency.value = fq * detune;
         o.connect(lp);
         o.start(st);
-        o.stop(st + 0.3);
+        o.stop(st + len + 0.06);
       }
       g.gain.setValueAtTime(0.0001, st);
-      g.gain.linearRampToValueAtTime(0.012, st + 0.03);
-      g.gain.setValueAtTime(0.012, st + 0.22);
-      g.gain.linearRampToValueAtTime(0.0001, st + 0.28);
+      g.gain.linearRampToValueAtTime(level, st + 0.025);
+      g.gain.setValueAtTime(level, st + len - 0.04);
+      g.gain.linearRampToValueAtTime(0.0001, st + len + 0.04);
     }
+    // often a second car answers a moment later
+    if (Math.random() < 0.3) setTimeout(() => on && honk(), rnd(500, 1600));
   };
 
   const siren = () => {
@@ -184,7 +196,7 @@ export function createAmbience(): Ambience {
     o.stop(t + dur + 0.1);
   };
 
-  // ---- birds and crickets
+  // ---- birds
   const chirp = (when: number, f0: number, f1: number, dur: number, vol: number) => {
     if (!ctx || !birdGain) return;
     const o = ctx.createOscillator();
@@ -198,23 +210,6 @@ export function createAmbience(): Ambience {
     o.connect(g).connect(birdGain);
     o.start(when);
     o.stop(when + dur + 0.02);
-  };
-
-  const cricket = (when: number) => {
-    if (!ctx || !cricketGain) return;
-    for (let i = 0; i < 4; i++) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.value = 4300 + Math.random() * 120;
-      const t = when + i * 0.09;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.5, t + 0.02);
-      g.gain.linearRampToValueAtTime(0.0001, t + 0.06);
-      o.connect(g).connect(cricketGain);
-      o.start(t);
-      o.stop(t + 0.08);
-    }
   };
 
   const every = (name: string, min: number, max: number, fn: () => void, first = min) => {
@@ -237,15 +232,14 @@ export function createAmbience(): Ambience {
         const up = Math.random() < 0.6;
         chirp(now + i * rnd(0.11, 0.16), base * (up ? 0.85 : 1.1), base * (up ? 1.15 : 0.9), rnd(0.07, 0.11), 0.05);
       }
-    } else {
-      cricket(now);
     }
   };
 
   const applyNight = () => {
-    if (!ctx || !birdGain || !cricketGain) return;
+    if (!ctx || !birdGain || !cityBus) return;
     birdGain.gain.setTargetAtTime(night ? 0 : 1, ctx.currentTime, 0.6);
-    cricketGain.gain.setTargetAtTime(night ? 0.09 : 0, ctx.currentTime, 0.6);
+    // the street is a little quieter after dark
+    cityBus.gain.setTargetAtTime(night ? 0.6 : 1, ctx.currentTime, 1.2);
   };
 
   const stopTimers = () => {
@@ -266,7 +260,7 @@ export function createAmbience(): Ambience {
         master!.gain.setTargetAtTime(0.6, c.currentTime, 0.9);
         every("wild", 3.5, 10, wildlife, 1.2);
         every("car", 5, 12, carPass, 2);
-        every("honk", 18, 45, honk, 9);
+        every("honk", 5, 15, honk, 3);
         every("siren", 55, 110, siren, 30);
       } else if (ctx && master) {
         master.gain.setTargetAtTime(0, ctx.currentTime, 0.35);
