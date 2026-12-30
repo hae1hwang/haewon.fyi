@@ -377,6 +377,8 @@ export function ClayOffline() {
     const nextKind = () => KINDS[sim.nextId % 3];
     // when he last had a snack dropped for him (a ghost snack nudges visitors who haven't, or haven't in a while)
     let lastFeedAt = -1e9;
+    let eggWasBusy = false;
+    let openHints = 4;
     const doFeed = (x?: number, z?: number, h = 0) => {
       lastFeedAt = performance.now();
       dropSnack(sim, obstacles, x, z, nextKind(), h);
@@ -963,19 +965,28 @@ export function ClayOffline() {
         const ghost = ghostRef.current;
         const hoverTip = gameTipRef.current?.style.opacity === "1";
         const hintBusy = eggBusy() || hoverTip || document.hidden;
+        // once an egg sequence finishes, wait at least 6 s before the next hint
+        const eggNow = eggBusy();
+        if (eggWasBusy && !eggNow) nextHintAt = Math.max(nextHintAt, nowMs + 6000);
+        eggWasBusy = eggNow;
         if (hint && (hintBusy || nowMs > hint.end || (hint.kind === "food" && lastFeedAt > hint.start))) {
           hint = null;
           auraOff();
           if (pill) pill.style.opacity = "0";
           if (ghost) ghost.style.opacity = "0";
-          nextHintAt = nowMs + 5000 + Math.random() * 9000;
+          // with only one hint left to show, repeat it far less often
+          nextHintAt = nowMs + (openHints <= 1 ? 22000 + Math.random() * 20000 : 5000 + Math.random() * 9000);
         }
         // dev only: window.__hintForce = "food" | "read" | "game" | "skate" shows that hint right away
         const forced = process.env.NODE_ENV !== "production" ? (window as unknown as { __hintForce?: Hint["kind"] }).__hintForce : undefined;
-        if (!hint && shown && !hintBusy && (nowMs >= nextHintAt || forced)) {
-          const kinds: Hint["kind"][] = ["skate", "read", "game"];
-          if (!tracked.current.feed) kinds.push("food", "food"); // only nudge visitors who haven't found feeding yet
-          const pool = kinds.filter((k) => k !== lastHintKind);
+        const kinds: Hint["kind"][] = ["skate", "read", "game"];
+        if (!tracked.current.feed) kinds.push("food", "food"); // only nudge visitors who haven't found feeding yet
+        // an egg the visitor has already tried this session gets no more hints
+        const open = kinds.filter((k) => !(k === "skate" && tracked.current.skate) && !(k === "read" && tracked.current.read) && !(k === "game" && tracked.current.game));
+        openHints = open.length;
+        const pool = open.length > 1 ? open.filter((k) => k !== lastHintKind) : open;
+        if (!pool.length) nextHintAt = nowMs + 8000;
+        if (!hint && shown && !hintBusy && (forced || (nowMs >= nextHintAt && pool.length))) {
           const kind = forced ?? pool[Math.floor(Math.random() * pool.length)];
           if (forced) (window as unknown as { __hintForce?: string }).__hintForce = undefined;
           lastHintKind = kind;
