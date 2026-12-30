@@ -434,7 +434,9 @@ export function ClayOffline() {
       const tip = gameTipRef.current;
       if (tip) {
         if (ctl) {
-          ctl.object.getWorldPosition(tipPos).project(camera);
+          ctl.object.getWorldPosition(tipPos);
+          tipPos.y += (ctl.object.userData.tipLift as number | undefined) ?? 0;
+          tipPos.project(camera);
           const r = canvas.getBoundingClientRect();
           tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)`;
           tip.style.opacity = "1";

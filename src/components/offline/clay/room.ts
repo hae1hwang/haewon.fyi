@@ -714,6 +714,13 @@ export function buildRoom() {
   tvLight.position.set(tvx, 1.3, 0.75);
   g.add(tvLight);
   const controllerHits: THREE.Mesh[] = [];
+  // the whole TV is a tap target too
+  const tvHit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  tvHit.position.set(tvx, 1.3, 0.11);
+  tvHit.visible = false;
+  tvHit.userData.tipLift = 0.55; // the hint floats above the set, not over the picture
+  g.add(tvHit);
+  controllerHits.push(tvHit);
   const usm = new THREE.Group();
   usm.scale.setScalar(1.05); // 5% bigger, scaled about its left end at the wall
   usm.position.set((tvx - 0.75) * (1 - 1.05), 0, 0.06 * (1 - 1.05));
