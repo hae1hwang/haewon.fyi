@@ -39,6 +39,11 @@ export function ClayOffline() {
   const treatRef = useRef<HTMLDivElement>(null);
   const gameTipRef = useRef<HTMLDivElement>(null);
   const gameTipText = useRef<HTMLSpanElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
+  const hintText = useRef<HTMLSpanElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  // turning the sound on also opens the window (the room's breeze and the city come in); the window itself is a tap target for it
+  const toggleSoundRef = useRef<() => void>(() => {});
   const [readTitle, setReadTitle] = useState(READING[0].title);
   const api = useRef<{ feed: () => void; pet: () => void; play: () => void; skate: () => void; game: (i?: number) => void } | null>(null);
   const nightRef = useRef(false);
@@ -52,6 +57,16 @@ export function ClayOffline() {
   const [ready, setReady] = useState(false);
   const [night, setNight] = useState(false);
   const [sound, setSound] = useState(false);
+  useEffect(() => {
+    toggleSoundRef.current = () => {
+      const next = !soundRef.current;
+      soundRef.current = next;
+      setSound(next);
+      if (!audio.current) audio.current = createAmbience();
+      audio.current.setNight(nightRef.current);
+      audio.current.setOn(next);
+    };
+  }, []);
 
   // start in whichever of day or night it currently is in New York (runs before the scene is built)
   useEffect(() => {
@@ -360,7 +375,10 @@ export function ClayOffline() {
     const KINDS = ["cookie", "apple", "onigiri"] as const;
     const ICON = { cookie: "🍪", apple: "🍎", onigiri: "🍙" } as const;
     const nextKind = () => KINDS[sim.nextId % 3];
+    // when he last had a snack dropped for him (a ghost snack nudges visitors who haven't, or haven't in a while)
+    let lastFeedAt = -1e9;
     const doFeed = (x?: number, z?: number, h = 0) => {
+      lastFeedAt = performance.now();
       dropSnack(sim, obstacles, x, z, nextKind(), h);
       if (!tracked.current.feed) {
         tracked.current.feed = true;
@@ -422,9 +440,60 @@ export function ClayOffline() {
     };
     const overDog = () => ray.intersectObject(dog.root, true).length > 0;
     // the two game controllers on the console are an easter egg: hover for a hint, click to play
+    // every so often one of the easter eggs shows its own hint (one at a time) to help visitors find them
+    type Hint = { kind: "skate" | "read" | "game" | "food"; start: number; end: number; at: THREE.Vector3; text: string; icon?: string; target?: THREE.Object3D[] };
+    let hint: Hint | null = null;
+    let nextHintAt = performance.now() + 4500 + Math.random() * 2500;
+    let lastHintKind = "";
+    const hintP = new THREE.Vector3();
+    const axisP0 = new THREE.Vector3();
+    const axisP1 = new THREE.Vector3();
+    const axisP2 = new THREE.Vector3();
+    // the screen angle (degrees) of the room's x axis at a point: the kickflip and game hints are set along it, like the board and the TV
+    const axisDeg = (at: THREE.Vector3) => {
+      const rc = canvas.getBoundingClientRect();
+      axisP0.copy(at).project(camera);
+      axisP1.copy(at).add(AX).project(camera);
+      return (Math.atan2(-(axisP1.y - axisP0.y) * rc.height, (axisP1.x - axisP0.x) * rc.width) * 180) / Math.PI;
+    };
+    // a soft glow hugging the item(s) a hint points at: a few shells grown outward from every mesh, each fainter than the last,
+    // in one steady pearly pink-white. They share a depth pass so overlapping parts (a stack of books, two controllers) merge into one outline.
+    const auraLayers = [
+      { w: 0.012, a: 0.95 },
+      { w: 0.03, a: 0.55 },
+      { w: 0.055, a: 0.28 },
+    ].map((l) => {
+      const m = new THREE.MeshBasicMaterial({ color: "#f0a0ff", side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: true, toneMapped: false, fog: false });
+      m.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>\ntransformed += normalize(normal) * ${l.w.toFixed(4)} / max(0.2, length(vec3(modelMatrix[0].x, modelMatrix[1].x, modelMatrix[2].x)));`);
+      };
+      return { m, a: l.a };
+    });
+    let auraMeshes: THREE.Mesh[] = [];
+    const auraOn = (roots: THREE.Object3D[]) => {
+      const found: THREE.Mesh[] = [];
+      for (const root of roots)
+        root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && m.visible && !m.userData.tip && !m.userData.aura) found.push(m);
+        });
+      for (const m of found)
+        auraLayers.forEach((l, li) => {
+          const shell = new THREE.Mesh(m.geometry, l.m);
+          shell.renderOrder = 5 + li;
+          shell.userData.aura = true;
+          m.add(shell);
+          auraMeshes.push(shell);
+        });
+    };
+    const auraOff = () => {
+      auraMeshes.forEach((m) => m.parent?.remove(m));
+      auraMeshes = [];
+    };
     // during an easter egg (console game, book, kickflip) he has his hands full: no snack on the cursor, no dropping one
     const eggBusy = () => gameBusy(sim) || trickBusy(sim);
     const overController = () => ray.intersectObjects(room.controllerHits, false)[0] ?? null;
+    const overWindow = () => ray.intersectObject(room.windowHit, false).length > 0;
     const tipPos = new THREE.Vector3();
     const seatPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SOFA.h);
     const seatPoint = () => {
@@ -447,6 +516,11 @@ export function ClayOffline() {
         doPet();
         return;
       }
+      const sp0 = seatPoint();
+      if (!sp0 && overWindow()) {
+        toggleSoundRef.current();
+        return;
+      }
       if (eggBusy()) return;
       const sp = seatPoint();
       if (sp) {
@@ -460,14 +534,17 @@ export function ClayOffline() {
       setNdc(e);
       const ctl = e.pointerType !== "touch" && !eggBusy() ? overController() : null; // no hints while another easter egg is running
       const dogOver = SHOW_DOG && !ctl && overDog();
-      canvas.style.cursor = dogOver || ctl ? "pointer" : "default";
+      canvas.style.cursor = dogOver || ctl || (!seatPoint() && overWindow()) ? "pointer" : "default";
       const tip = gameTipRef.current;
       if (tip) {
         if (ctl && !ctl.object.userData.noTip && !(ctl.object.userData.skate && trickBusy(sim))) {
           if (gameTipText.current) gameTipText.current.textContent = (ctl.object.userData.tip as string) ?? "";
           ctl.object.getWorldPosition(tipPos).project(camera);
           const r = canvas.getBoundingClientRect();
-          tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)`;
+          const ci = ctl.object.userData.ctl as number | undefined;
+          const along = ctl.object.userData.skate || (ci !== undefined && room.items[ci]?.kind === "game");
+          const rot = along ? ` rotate(${axisDeg(ctl.object.getWorldPosition(axisP2)).toFixed(1)}deg)` : "";
+          tip.style.transform = `translate(${r.left + ((tipPos.x + 1) / 2) * r.width}px, ${r.top + ((1 - tipPos.y) / 2) * r.height - 26}px) translate(-50%, -100%)${rot}`;
           tip.style.opacity = "1";
         } else tip.style.opacity = "0";
       }
@@ -879,6 +956,91 @@ export function ClayOffline() {
 
       if (treatRef.current && treatRef.current.style.opacity !== "0" && eggBusy()) treatRef.current.style.opacity = "0";
 
+      // easter-egg hints that pop up by themselves, one at a time
+      if (SHOW_DOG) {
+        const nowMs = performance.now();
+        const pill = hintRef.current;
+        const ghost = ghostRef.current;
+        const hoverTip = gameTipRef.current?.style.opacity === "1";
+        const hintBusy = eggBusy() || hoverTip || document.hidden;
+        if (hint && (hintBusy || nowMs > hint.end || (hint.kind === "food" && lastFeedAt > hint.start))) {
+          hint = null;
+          auraOff();
+          if (pill) pill.style.opacity = "0";
+          if (ghost) ghost.style.opacity = "0";
+          nextHintAt = nowMs + 5000 + Math.random() * 9000;
+        }
+        // dev only: window.__hintForce = "food" | "read" | "game" | "skate" shows that hint right away
+        const forced = process.env.NODE_ENV !== "production" ? (window as unknown as { __hintForce?: Hint["kind"] }).__hintForce : undefined;
+        if (!hint && shown && !hintBusy && (nowMs >= nextHintAt || forced)) {
+          const kinds: Hint["kind"][] = ["skate", "read", "game"];
+          if (!tracked.current.feed) kinds.push("food", "food"); // only nudge visitors who haven't found feeding yet
+          const pool = kinds.filter((k) => k !== lastHintKind);
+          const kind = forced ?? pool[Math.floor(Math.random() * pool.length)];
+          if (forced) (window as unknown as { __hintForce?: string }).__hintForce = undefined;
+          lastHintKind = kind;
+          const at = new THREE.Vector3();
+          let text = "";
+          let icon: string | undefined;
+          let target: THREE.Object3D[] | undefined;
+          if (kind === "skate") {
+            target = [room.restingBoard];
+            at.set(BOARD_AT.x, 0.12, BOARD_AT.z);
+            text = "do a kickflip!";
+          } else if (kind === "food") {
+            // somewhere on the open floor at the front of the room
+            const r = Math.sqrt(Math.random()) * 0.85;
+            const th = Math.random() * Math.PI * 2;
+            const [fx, fz] = clampToFloor(3.68 + r * Math.cos(th) * 0.425 + r * Math.sin(th) * 0.69, 3.48 - r * Math.cos(th) * 0.665 + r * Math.sin(th) * 0.775, obstacles);
+            at.set(fx, 0, fz);
+            icon = ICON[KINDS[Math.floor(Math.random() * KINDS.length)]];
+          } else {
+            // the whole set glows together: both controllers, or every book in the stack
+            const same = room.items.filter((c) => c.kind === kind);
+            target = kind === "read" ? room.stackBooks : same.map((c) => c.grp);
+            const tmp = new THREE.Vector3();
+            target.forEach((o) => at.add(o.getWorldPosition(tmp)));
+            at.divideScalar(target.length);
+            text = kind === "read" ? "read!" : "play Grand Theft Haewon!";
+          }
+          hint = { kind, start: nowMs, end: nowMs + (kind === "food" ? 2900 : 3400), at, text, icon, target };
+          if (target) auraOn(target);
+          if (kind === "food" && ghost) ghost.textContent = icon ?? "";
+          if (kind !== "food" && hintText.current) hintText.current.textContent = text;
+        }
+        if (hint) {
+          const age = (nowMs - hint.start) / 1000;
+          const len = (hint.end - hint.start) / 1000;
+          const r = canvas.getBoundingClientRect();
+          if (hint.kind === "food") {
+            // a see-through snack drops from above onto the floor, bounces once, sits a moment and fades
+            const fall = Math.min(1, age / 0.8);
+            let y = 0.95 * (1 - fall * fall);
+            if (age > 0.8) y = 0.07 * Math.abs(Math.sin((age - 0.8) * 7)) * Math.exp(-(age - 0.8) * 3.2);
+            hintP.set(hint.at.x, y, hint.at.z).project(camera);
+            const fade = Math.min(1, age / 0.25) * Math.min(1, Math.max(0, (len - age) / 0.5));
+            if (ghost) {
+              ghost.style.transform = `translate(${r.left + ((hintP.x + 1) / 2) * r.width}px, ${r.top + ((1 - hintP.y) / 2) * r.height}px) translate(-50%, -78%)`;
+              ghost.style.opacity = String(0.72 * fade);
+            }
+          } else if (pill) {
+            hintP.copy(hint.at).project(camera);
+            const k = Math.min(1, age / 0.38);
+            const pop = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // easeOutBack: starts small, overshoots a touch, settles
+            const rot = hint.kind === "skate" || hint.kind === "game" ? ` rotate(${axisDeg(hint.at).toFixed(1)}deg)` : "";
+            pill.style.transform = `translate(${r.left + ((hintP.x + 1) / 2) * r.width}px, ${r.top + ((1 - hintP.y) / 2) * r.height - 26}px) translate(-50%, -100%)${rot} scale(${pop.toFixed(3)})`;
+            pill.style.opacity = age < len - 0.35 ? "1" : "0";
+          }
+          // the item itself gets a rainbow aura traced around it while its hint is up
+          const gfade = Math.min(1, age / 0.35) * Math.min(1, Math.max(0, (len - age) / 0.5));
+          if (hint.kind === "food") {
+            if (ghost) ghost.style.filter = `grayscale(0.1) drop-shadow(0 0 2px #f0a0ff) drop-shadow(0 0 7px rgba(240,160,255,.85))`;
+          } else {
+            for (const l of auraLayers) l.m.opacity = l.a * gfade;
+          }
+        }
+      }
+
       // overlay anchors: the message sits centred just under the room's front corner
       if (dockRef.current) {
         v.set(ROOM.W, -0.35, ROOM.D).project(camera);
@@ -1026,14 +1188,7 @@ export function ClayOffline() {
           type="button"
           aria-pressed={sound}
           aria-label={sound ? "Turn the sound off" : "Turn the sound on"}
-          onClick={() => {
-            const next = !soundRef.current;
-            soundRef.current = next;
-            setSound(next);
-            if (!audio.current) audio.current = createAmbience();
-            audio.current.setNight(nightRef.current);
-            audio.current.setOn(next);
-          }}
+          onClick={() => toggleSoundRef.current()}
           className="clay-glass clay-glass-sm flex h-10 w-10 items-center justify-center rounded-full"
           style={{ color: night ? "#f3e8ff" : "#46315f" }}
         >
@@ -1072,10 +1227,19 @@ export function ClayOffline() {
         ref={gameTipRef}
         aria-hidden
         className="clay-glass clay-glass-sm pointer-events-none fixed left-0 top-0 z-30 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-opacity duration-150"
-        style={{ color: night ? "#f7edff" : "#46315f" }}
+        style={{ color: night ? "#f7edff" : "#46315f", transition: "opacity 150ms ease" }}
       >
         <span ref={gameTipText} className="relative z-10">play Grand Theft Haewon!</span>
       </div>
+      <div
+        ref={hintRef}
+        aria-hidden
+        className="clay-glass clay-glass-sm pointer-events-none fixed left-0 top-0 z-30 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none opacity-0 transition-opacity duration-300"
+        style={{ color: night ? "#f7edff" : "#46315f", transition: "opacity 300ms ease", transformOrigin: "50% 100%" }}
+      >
+        <span ref={hintText} className="relative z-10" />
+      </div>
+      <div ref={ghostRef} aria-hidden className="pointer-events-none fixed left-0 top-0 z-30 text-[26px] leading-none opacity-0 will-change-transform" style={{ filter: "grayscale(0.2) drop-shadow(0 2px 3px rgba(95,60,150,.3))" }} />
       <div ref={treatRef} aria-hidden className="pointer-events-none fixed left-0 top-0 z-30 text-[22px] leading-none opacity-0 transition-opacity duration-150 will-change-transform" style={{ filter: "drop-shadow(0 2px 3px rgba(95,60,150,.35))" }} />
 
       {/* thought bubble that follows him */}

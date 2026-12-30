@@ -753,6 +753,7 @@ export function buildRoom() {
   openBook.visible = false;
   g.add(openBook);
   // things the sprite can pick up and carry off (controllers and books): `kind` decides what he does with them
+  const stackBooks: THREE.Object3D[] = []; // the coffee table's books, for the hint outline
   const items: { grp: THREE.Group; parent: THREE.Object3D; pos: THREE.Vector3; rotY: number; scale: number; kind: "game" | "read"; cover?: string }[] = [];
   // the whole TV is a tap target too
   const tvHit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
@@ -1001,13 +1002,17 @@ export function buildRoom() {
       grp.position.set(x, y, z);
       grp.rotation.y = rotY;
       parent.add(grp);
-      box(grp, [w, h, d], [0, h / 2, 0], clay("#f1e6cc", { rough: 0.9, bump: 0 }), 0.002); // pages
-      box(grp, [w + 0.004, 0.005, d + 0.004], [0, 0.0025, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002);
-      box(grp, [w + 0.004, 0.005, d + 0.004], [0, h - 0.0025, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002);
-      box(grp, [0.007, h, d + 0.004], [-w / 2 - 0.001, h / 2, 0], clay(cover, { rough: 0.6, bump: 0.1 }), 0.002); // spine
+      // a hardback in one solid colour: thick boards top and bottom and a spine, with only a hairline of page edge showing
+      const coverMat = clay(cover, { rough: 0.6, bump: 0.04 });
+      box(grp, [w - 0.012, h - 0.016, d - 0.012], [0.003, h / 2, 0], clay("#f1e6cc", { rough: 0.9, bump: 0 }), 0.002); // pages, inset
+      box(grp, [w + 0.006, 0.009, d + 0.006], [0, 0.0045, 0], coverMat, 0.004);
+      box(grp, [w + 0.006, 0.009, d + 0.006], [0, h - 0.0045, 0], coverMat, 0.004);
+      box(grp, [0.012, h, d + 0.006], [-w / 2 - 0.001, h / 2, 0], coverMat, 0.004); // spine
       bookGroups.push({ grp, parent, rotY, cover });
+      stackBooks.push(grp);
       return h;
     };
+    const CTL_SCALE = 1.8; // the controllers are drawn big enough to spot and tap
     const controller = (parent: THREE.Object3D, x: number, y: number, z: number, rotY: number, body: string, accent: string) => {
       const grp = new THREE.Group();
       grp.position.set(x, y, z);
@@ -1021,7 +1026,7 @@ export function buildRoom() {
       cyl(grp, 0.008, 0.009, 0.008, [-0.012, 0.034, 0.012], dark);
       for (const [dx, dz] of [[0.016, 0.038], [0.004, 0.049], [-0.008, 0.038], [0.004, 0.027]] as const) ball(grp, 0.0042, [dx, 0.031, dz], clay(accent, { bump: 0 })); // face buttons
       ball(grp, 0.005, [0.018, 0.03, -0.004], dark); // centre button
-      grp.scale.setScalar(1.25);
+      grp.scale.setScalar(CTL_SCALE);
       // a roomy invisible target so a small controller is easy to hover and tap
       const hitMesh = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial());
       hitMesh.position.set(0, 0.02, 0);
@@ -1030,31 +1035,30 @@ export function buildRoom() {
       hitMesh.userData.tip = "play Grand Theft Haewon!";
       grp.add(hitMesh);
       controllerHits.push(hitMesh);
-      items.push({ grp, parent, pos: grp.position.clone(), rotY, scale: 1.25, kind: "game" });
+      items.push({ grp, parent, pos: grp.position.clone(), rotY, scale: CTL_SCALE, kind: "game" });
     };
 
     // coffee table (children of `ct`, which is scaled about its centre; top surface at y = 0.3865)
     const cty = 0.3865;
-    book(ct, ctx - 0.1, cty, ctz + 0.2, 0.28, 0.2, 0.04, "#b5533c", 0.35);
-    book(ct, ctx - 0.1, cty + 0.04, ctz + 0.2, 0.25, 0.18, 0.032, "#3d5a80", -0.2);
-    book(ct, ctx - 0.1, cty + 0.072, ctz + 0.2, 0.21, 0.15, 0.026, "#e1b36a", 0.5);
+    const BK = 1.5; // the coffee-table books are drawn bigger so they read as books
+    book(ct, ctx - 0.1, cty, ctz + 0.2, 0.28 * BK, 0.2 * BK, 0.04 * BK, "#b5533c", 0.35);
+    book(ct, ctx - 0.1, cty + 0.04 * BK, ctz + 0.2, 0.25 * BK, 0.18 * BK, 0.032 * BK, "#3d5a80", -0.2);
+    book(ct, ctx - 0.1, cty + 0.072 * BK, ctz + 0.2, 0.21 * BK, 0.15 * BK, 0.026 * BK, "#e1b36a", 0.5);
     candle(ct, ctx + 0.1, cty, ctz - 0.12, 0.07, 0.03, "#f6ead1", true);
     candle(ct, ctx + 0.02, cty, ctz - 0.26, 0.1, 0.018, "#e9c4cf");
     candle(ct, ctx + 0.12, cty, ctz - 0.3, 0.06, 0.016, "#e9c4cf");
 
     // console (children of `usm`; top at y = yt + 0.0075)
     const uy = yt + 0.0075;
-    controller(usm, cx0 + 0.2, uy, cz - 0.02, 0.4, "#f3f1ec", "#d96a6a");
-    controller(usm, cx0 + 0.42, uy, cz + 0.03, -0.25, "#2b2d36", "#6aa6d9");
-    book(usm, cx0 + 0.92, uy, cz - 0.02, 0.22, 0.16, 0.034, "#2f5d50", 0.15);
-    book(usm, cx0 + 0.92, uy + 0.034, cz - 0.02, 0.19, 0.14, 0.026, "#e9d9b8", -0.3);
-    candle(usm, cx0 + 0.66, uy, cz + 0.02, 0.06, 0.028, "#d9b3a6", true);
+    controller(usm, cx0 + 0.19, uy, cz - 0.02, 0.4, "#f3f1ec", "#d96a6a");
+    controller(usm, cx0 + 0.54, uy, cz + 0.03, -0.25, "#2b2d36", "#6aa6d9");
+    candle(usm, cx0 + 0.92, uy, cz - 0.02, 0.06, 0.028, "#d9b3a6", true); // where the books used to be
 
     // the books are an easter egg too: hover a stack for "read", click and he fetches the top book to read on the sofa
-    // (the books are created in order: three on the coffee table, then two on the console)
-    for (const [bi, at] of [[2, [ctx - 0.1, cty + 0.05, ctz + 0.2]], [4, [cx0 + 0.92, uy + 0.03, cz - 0.02]]] as const) {
+    // (the coffee table's three books are created first: the top one is index 2)
+    for (const [bi, at] of [[2, [ctx - 0.1, cty + 0.075 * BK, ctz + 0.2]]] as const) {
       const b = bookGroups[bi];
-      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial());
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshBasicMaterial());
       hit.position.set(at[0], at[1], at[2]);
       hit.visible = false;
       hit.userData.ctl = items.length;
@@ -1064,6 +1068,13 @@ export function buildRoom() {
       items.push({ grp: b.grp, parent: b.parent, pos: b.grp.position.clone(), rotY: b.rotY, scale: 1, kind: "read", cover: b.cover });
     }
   }
+
+  // the leftmost window is a tap target: it opens and closes (and turns the sound on and off)
+  const windowHit = new THREE.Mesh(new THREE.PlaneGeometry(wz1 - (wz0 + ((wz1 - wz0) * 2) / 3), wy1 - wy0), new THREE.MeshBasicMaterial());
+  windowHit.rotation.y = Math.PI / 2;
+  windowHit.position.set(0.02, (wy0 + wy1) / 2, (wz0 + ((wz1 - wz0) * 2) / 3 + wz1) / 2);
+  windowHit.visible = false;
+  g.add(windowHit);
 
   const setWindow = (open: number) => {
     if (sash) sash.position.y = open * sashLift;
@@ -1114,7 +1125,7 @@ export function buildRoom() {
   controllerHits.push(boardHit);
 
 
-  return { group: g, obstacles, controllerHits, restingBoard, items, openBook: { grp: openBook, cover: openCover }, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
+  return { group: g, obstacles, controllerHits, windowHit, restingBoard, stackBooks, items, openBook: { grp: openBook, cover: openCover }, tv: { screen: tvScreen, canvas: tvCanvas, tex: tvTex, light: tvLight }, setNight, setWindow, setWind: (w: number, t: number) => windCurtains(w, t), floorMat };
 }
 
 // where the dog may walk
