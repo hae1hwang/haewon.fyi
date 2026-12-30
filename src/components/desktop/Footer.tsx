@@ -16,7 +16,7 @@ export function Footer({
         faded ? "opacity-0" : "opacity-60"
       }`}>
       <span className="text-center">
-        {site.name} · {lastUpdated} · Made in NYC ♡ · <span className="whitespace-nowrap">Built with Claude Code</span>
+        {site.name} · {lastUpdated} · Made in NYC ♡ <span className="whitespace-nowrap">Built with Claude Code</span>
       </span>
     </div>
   );

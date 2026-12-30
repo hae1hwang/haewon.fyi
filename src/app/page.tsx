@@ -1,4 +1,5 @@
-import { Desktop } from "@/components/desktop/Desktop";
+import type { Metadata } from "next";
+import { Offline } from "@/components/offline/Offline";
 
 // this runs at build time (the site is a static export built on GitHub's UTC
 // servers), so the zone is pinned rather than left to the machine's default
@@ -14,7 +15,15 @@ function formatLastUpdated(date: Date) {
   return `Updated ${day}`;
 }
 
-export default function Home() {
+// while the site is closed, search results and link previews say so too
+export const metadata: Metadata = process.env.SITE_OFFLINE
+  ? { description: "haewon.fyi is offline for a little bit while I make some updates. Back soon!" }
+  : {};
+
+export default async function Home() {
+  if (process.env.SITE_OFFLINE) return <Offline />;
+  // imported only when the site is open, so the closed page doesn't carry the whole desktop
+  const { Desktop } = await import("@/components/desktop/Desktop");
   const lastUpdated = formatLastUpdated(new Date());
   return <Desktop lastUpdated={lastUpdated} />;
 }
