@@ -462,7 +462,8 @@ export function buildRoom() {
   glass.rotation.y = Math.PI / 2;
   glass.position.set(fx, wmid, (wz0 + wz1) / 2);
   g.add(glass);
-  box(g, [0.18, 0.05, wz1 - wz0 + 0.1], [0.07, wy0 + 0.01, (wz0 + wz1) / 2], trimMat, 0.02); // empty sill
+  // the sill stops where the curtains begin, so it never shows through them
+  box(g, [0.18, 0.05, 3.22], [0.07, wy0 + 0.01, 2.37], trimMat, 0.02); // empty sill
 
   let sash: THREE.Group | null = null;
   let sashLift = 0;
@@ -508,37 +509,41 @@ export function buildRoom() {
       emissive: new THREE.Color("#ffe8bd"),
       emissiveIntensity: 0.16,
     });
-    type Panel = { geo: THREE.PlaneGeometry; za: number; w: number; hgt: number; pleats: number; billow: number; sway: number; ts: Float32Array; ss: Float32Array };
+    type Panel = { geo: THREE.PlaneGeometry; za: number; w: number; hgt: number; pleats: number; billow: number; sway: number; slideDir: number; ts: Float32Array; ss: Float32Array };
     const panels: Panel[] = [];
+    // gusts come as separate puffs: a quick lift, a slow settle, and calm in between (like the reference: it hangs straight, then the
+    // free lower part of the cloth is flung out and sideways, and falls back)
+    const burst = (t: number) => {
+      const a = Math.pow(0.5 + 0.5 * Math.sin(t * 0.62), 2.4);
+      const b = Math.pow(0.5 + 0.5 * Math.sin(t * 1.07 + 2.0), 2.4);
+      return Math.min(1, 0.08 + 1.0 * Math.max(a, b * 0.85));
+    };
     const shape = (pn: Panel, wind: number, t: number) => {
       const pos = pn.geo.attributes.position;
-      // a breeze through the open window pushes the lower part of the curtain out into the room, in slow, uneven gusts
-      const gust = wind * (0.5 + 0.32 * Math.sin(t * 0.42) + 0.2 * Math.sin(t * 0.97 + 1.3) + 0.12 * Math.sin(t * 2.3 + 0.4));
       for (let i = 0; i < pos.count; i++) {
         const tt = pn.ts[i];
         const sv = pn.ss[i];
         const hang = 1 - sv; // 0 at the rod, 1 at the floor
         const fold = 0.038 * Math.sin(tt * pn.pleats * Math.PI * 2) * (0.7 + 0.5 * hang);
-        const heavyHem = Math.min(1, sv / 0.22 + 0.35); // the weighted hem swings less
-        // the breeze runs through the cloth as soft waves travelling across and up it (not one bulge pushed in at a spot);
-        // the hem is weighted so it moves least, and the rod end stays put
-        const amp = pn.sway * 0.1 * gust * Math.pow(hang, 1.15) * heavyHem;
-        const wave =
-          0.55 * Math.sin(t * 1.15 - tt * 7.5 + sv * 2.6) +
-          0.3 * Math.sin(t * 0.8 + tt * 12.5 - sv * 4.2 + 1.7) +
-          0.15 * Math.sin(t * 1.9 - tt * 3.2 - sv * 6.1 + 0.6);
-        // the whole curtain fills and billows into the room; how much, shifts slowly along and up the cloth so it rolls instead of pushing at one point
-        const fill = 0.27 * gust * Math.pow(hang, 1.25) * heavyHem * (0.4 + 0.6 * Math.sin(Math.PI * tt)) * (0.75 + 0.25 * Math.sin(t * 0.9 - tt * 4.2 + sv * 1.8));
-        const lift = amp * wave + fill;
-        const bellied = 0;
-        const ripple = 0;
-        const slide = 0.05 * gust * hang * Math.sin(t * 0.5 + tt * 1.5); // the whole panel drifts a little sideways
-        pos.setXYZ(i, rodX + 0.02 + fold + bellied + lift + ripple, sv * pn.hgt, pn.za + tt * pn.w + slide * (0.5 - Math.abs(tt - 0.5)));
+        // the puff reaches the lower cloth a moment after the upper, so the swing travels down it, and the hem is flung out the most
+        const bf = burst(t - sv * 0.45 + tt * 0.12) * wind;
+        const swing = pn.billow * 0.7 * bf * Math.pow(hang, 1.45);
+        // a little quicker flutter on top, strongest on the free lower cloth
+        const flutter = pn.sway * 0.05 * bf * Math.pow(hang, 1.3) * Math.sin(t * 5.6 - sv * 4.5 + tt * 3.3) * (0.5 + 0.5 * tt);
+        const drift = pn.sway * 0.03 * wind * hang * Math.sin(t * 0.8 + tt * 2.0); // the right-hand curtain just stirs in place
+        const lift = swing + flutter + drift;
+        // the pleats stay vertical folds, and they deepen as the cloth fills with air
+        const deepen = 1 + 2.0 * Math.min(1, Math.max(0, lift) / 0.4);
+        // the swung cloth also slides sideways along the wall, so the hem sweeps out on a diagonal rather than bowing
+        const side = pn.billow * 0.18 * bf * Math.pow(hang, 1.45) * pn.slideDir;
+        const yy = sv * pn.hgt;
+        const zz = pn.za + tt * pn.w + side;
+        pos.setXYZ(i, rodX + 0.02 + fold * deepen + lift, yy, zz);
       }
       pos.needsUpdate = true;
       pn.geo.computeVertexNormals();
     };
-    const panel = (za: number, zb: number, pleats: number, billow: number, sway: number) => {
+    const panel = (za: number, zb: number, pleats: number, billow: number, sway: number, slideDir: number) => {
       const w = zb - za;
       const hgt = rodY - 0.01;
       const geo = new THREE.PlaneGeometry(w, hgt, 56, 60);
@@ -549,7 +554,7 @@ export function buildRoom() {
         ts[i] = (pos.getX(i) + w / 2) / w;
         ss[i] = (pos.getY(i) + hgt / 2) / hgt;
       }
-      const pn: Panel = { geo, za, w, hgt, pleats, billow, sway, ts, ss };
+      const pn: Panel = { geo, za, w, hgt, pleats, billow, sway, slideDir, ts, ss };
       panels.push(pn);
       shape(pn, 0, 0);
       const m = new THREE.Mesh(geo, linen);
@@ -562,8 +567,8 @@ export function buildRoom() {
         g.add(ring);
       }
     };
-    panel(0.06, 0.66, 4, 0.03, 0.05); // right of the sofa (by the corner table)
-    panel(4.12, 4.74, 4, 0.2, 1.0); // left of the sofa, by the open window: billows and sways
+    panel(0.14, 0.74, 4, 0.06, 0.45, 1); // right of the sofa (by the corner table)
+    panel(4.04, 4.66, 4, 1, 1.0, -1); // left of the sofa, by the open window: billows and sways
     windCurtains = (wind: number, t: number) => {
       for (const pn of panels) shape(pn, wind, t);
     };

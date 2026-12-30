@@ -81,7 +81,7 @@ export const CHAIR = { x: 2.0, z: 3.98, h: 0.34 };
 export const TV_AT = { x: 1.59, z: 0.1 };
 // the green sofa: he hops up onto its seat from the floor in front of it, and reads there facing the room
 export const READ_SEAT = { x: 0.78, z: 1.6, h: 0.43 }; // the right-hand seat: the open floor in front of the left one is boxed in by the coffee table
-export const READ_T = 9;
+export const READ_T = 4;
 const seatOf = (s: Sim) => (s.gameKind === "read" ? READ_SEAT : CHAIR);
 // the floor in front of where he sits, where he stops before hopping up (and hops back down to)
 const stageSpot = (s: Sim, obs: Obstacle[]) => (s.gameKind === "read" ? clampToFloor(1.5, 1.5, obs) : clampToFloor(CHAIR.x, 3.3, obs));
