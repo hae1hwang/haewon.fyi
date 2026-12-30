@@ -37,6 +37,7 @@ export type Sim = {
   stage: { x: number; z: number } | null; // the floor spot he hopped up from
   trick: number | null; // seconds into a skateboard kickflip, or null
   trickGo: boolean; // walking out to the open floor to do it
+  strolls: number; // little walks still to take after a snack before he settles down
 };
 
 // the open stretch of floor where he does his kickflip
@@ -91,6 +92,7 @@ export function newSim(wander = true): Sim {
     stage: null,
     trick: null,
     trickGo: false,
+    strolls: 0,
   };
 }
 
@@ -440,13 +442,12 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
           s.fullness++;
           s.events.push("fed");
           s.events.push("heart");
+          // full and happy: stretch his legs with a couple of strolls, then idle, then back to bed
+          s.strolls = 2;
+          s.idleFor = 0;
+          s.nextWander = 1.5;
           if (s.lift > 0.01 && s.stage) startHop(s, s.stage.x, s.stage.z, 0);
-          else if (s.fullness >= 2) {
-            // food coma: wander off to the bed for a nap
-            s.target = null;
-            s.idleFor = 99;
-            setMode(s, "happy");
-          } else setMode(s, "happy");
+          else setMode(s, "happy");
         }
       }
       break;
@@ -528,7 +529,10 @@ export function step(s: Sim, dt: number, obs: Obstacle[]) {
             s.target = { x: wx, z: wz };
             setMode(s, "walk");
           }
-          s.nextWander = 6 + Math.random() * 8;
+          if (s.strolls > 0) {
+            s.strolls--;
+            s.nextWander = 1.5 + Math.random() * 1.5;
+          } else s.nextWander = 6 + Math.random() * 8;
         }
         if (s.idleFor > 14 && s.mode === "idle") {
           if (atBed(s)) {

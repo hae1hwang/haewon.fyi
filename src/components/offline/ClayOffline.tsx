@@ -41,6 +41,7 @@ export function ClayOffline() {
 
   const [ui, setUi] = useState<Ui>({ hearts: 2, mood: "none", petted: 0, fed: 0, played: 0 });
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [night, setNight] = useState(false);
   const [sound, setSound] = useState(false);
 
@@ -212,7 +213,8 @@ export function ClayOffline() {
       vw = mount.clientWidth || window.innerWidth;
       vh = mount.clientHeight || window.innerHeight;
       const panelH = panelRef.current?.offsetHeight ?? 0;
-      reserve = Math.round(panelH / 2) + 20; // the message sits over the room's front corner, half of it below
+      // desktop: the message sits over the room's front corner, half of it below; phone: all of it sits just under the room
+      reserve = vw < 640 ? panelH + 34 : Math.round(panelH / 2) + 20;
       renderer.setSize(vw, vh, false);
       rt.setSize(Math.max(64, Math.round(vw * 0.6 * renderer.getPixelRatio())), Math.max(64, Math.round(vh * 0.6 * renderer.getPixelRatio())));
       canvas.style.width = `${vw}px`;
@@ -320,6 +322,7 @@ export function ClayOffline() {
     let lastPet = -9;
     let last = performance.now();
     let raf = 0;
+    let shown = false;
     let disposed = false;
 
     const doPet = () => {
@@ -718,7 +721,8 @@ export function ClayOffline() {
         const dw = dockRef.current.offsetWidth;
         const lx = Math.min(Math.max(cxp - dw / 2, 8), Math.max(8, vw - dw - 8));
         const ph = panelRef.current?.offsetHeight ?? 0;
-        const ty = Math.min(cyp - ph / 2, vh - dockRef.current.offsetHeight - 6);
+        // on a phone the message drops to just under the diorama instead of straddling its corner
+        const ty = Math.min(vw < 640 ? cyp + 14 : cyp - ph / 2, vh - dockRef.current.offsetHeight - 6);
         dockRef.current.style.transform = `translate(${lx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
       }
       place(bubbleRef.current, sim.x, 0.95 - 0.2 * pose.crouch, sim.z, "translate(-50%, -100%)");
@@ -759,6 +763,10 @@ export function ClayOffline() {
       if (floorMesh) floorMesh.visible = true;
 
       renderer.render(scene, camera);
+      if (!shown) {
+        shown = true;
+        setReady(true); // the first real frame is on screen: lift the loading veil
+      }
     };
     raf = requestAnimationFrame(frame);
     if (process.env.NODE_ENV !== "production") {
@@ -810,6 +818,28 @@ export function ClayOffline() {
     >
       <div ref={bgRef} className="pointer-events-none absolute inset-0 opacity-0" style={{ background: "radial-gradient(120% 95% at 42% 38%, #3b2c58 0%, #231b3d 55%, #120e24 100%)" }} />
       <div ref={mountRef} className="absolute inset-0" />
+
+      {/* loading veil: while the 3D room is being built, show a calm loading state instead of half-placed controls */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-hidden={ready || failed}
+        className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 transition-opacity duration-700"
+        style={{
+          opacity: ready || failed ? 0 : 1,
+          pointerEvents: ready || failed ? "none" : "auto",
+          background: night ? "radial-gradient(120% 95% at 42% 38%, #3b2c58 0%, #231b3d 55%, #120e24 100%)" : "radial-gradient(120% 95% at 42% 38%, #fde0b0 0%, #f2b583 50%, #d8895c 100%)",
+        }}
+      >
+        <div className="clay-glass flex items-center gap-1.5 rounded-full px-6 py-4" style={{ color: night ? "#f7edff" : "#46315f" }}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="relative z-10 block h-2.5 w-2.5 rounded-full bg-current" style={{ animation: "clay-load 1.1s ease-in-out infinite", animationDelay: `${i * 0.16}s` }} />
+          ))}
+        </div>
+        <p className="text-[14px] font-semibold" style={{ color: night ? "#f3eafd" : "#5a3a24", textShadow: night ? "0 1px 3px rgba(10,6,24,.7)" : "0 1px 0 rgba(255,255,255,.5)" }}>
+          Setting up the living room…
+        </p>
+      </div>
 
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center p-8 text-center">
@@ -930,6 +960,7 @@ export function ClayOffline() {
         .clay-gbtn:hover { filter: brightness(1.05) saturate(1.15); }
         .clay-gbtn:active { transform: translateY(2px); box-shadow: inset 0 2px 3px rgba(255,255,255,.95), inset 0 -2px 5px rgba(170,140,255,.28), 0 1px 3px rgba(95,60,150,.2); }
         @keyframes clay-iri { to { filter: hue-rotate(360deg); } }
+        @keyframes clay-load { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-7px); opacity: 1; } }
         .clay-pop { animation: clay-pop .28s cubic-bezier(.3,1.6,.5,1) both; }
         @keyframes clay-pop { from { transform: scale(.4); opacity:0 } to { transform: scale(1); opacity:1 } }
         @keyframes clay-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }

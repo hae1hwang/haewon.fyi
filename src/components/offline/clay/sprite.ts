@@ -11,7 +11,6 @@ export function makeSprite() {
   root.add(rig);
 
   const skin = clay("#d9c9f3", { rough: 0.85, bump: 0.35 });
-  const belly = clay("#f1e9fc", { rough: 0.85, bump: 0.3 });
   const limb = clay("#cbb6ec", { rough: 0.85, bump: 0.3 });
   const leaf = clay("#8fd08a", { rough: 0.7, bump: 0.2 });
   const stem = clay("#6fb36c", { rough: 0.7, bump: 0.2 });
@@ -20,12 +19,11 @@ export function makeSprite() {
   const pink = clay("#f4a0b4", { rough: 0.7, bump: 0.1 });
   const mouthMat = clay("#6a2f3f", { rough: 0.5, bump: 0 });
 
-  // body: one soft, slightly pear-shaped blob, with a paler tummy
+  // body: one soft, slightly pear-shaped blob
   const body = new THREE.Group();
   body.position.y = 0.3;
   rig.add(body);
   ball(body, 0.3, [0, 0, 0], skin, [1, 1.03, 1]);
-  ball(body, 0.2, [0.12, -0.08, 0], belly, [0.72, 1, 0.9]);
 
   // feet
   for (const z of [0.15, -0.15]) ball(rig, 0.09, [0.06, 0.06, z], limb, [1.35, 0.7, 1]);
